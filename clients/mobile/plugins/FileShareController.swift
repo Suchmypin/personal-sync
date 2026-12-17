@@ -138,6 +138,7 @@ final class FileShareController: UIViewController {
 
     @objc private func close() {
         progress?.cancel()
+        attachments.forEach { try? FileManager.default.removeItem(at: $0.url) }
         extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
     }
 
@@ -219,22 +220,24 @@ final class FileShareController: UIViewController {
     }
 
     private func copyAttachment(_ provider: NSItemProvider) async throws -> Attachment {
-        let type = provider.registeredTypeIdentifiers.first {
-            guard let item = UTType($0) else { return false }
-            return item.conforms(to: .data) || item == .fileURL
+        let suggestedName = provider.suggestedName
+        let fileURL = UTType.fileURL.identifier
+        let type = provider.registeredTypeIdentifiers.first { identifier in
+            identifier != fileURL && UTType(identifier)?.conforms(to: .data) == true
         }
-        guard let type else { throw ShareFailure("В выбранном наборе есть неподдерживаемый тип.") }
         return try await withCheckedThrowingContinuation { continuation in
-            provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
+            let finish: (URL?, Error?) -> Void = { url, error in
                 do {
                     if let error { throw error }
-                    guard let url else { throw ShareFailure("Не удалось прочитать файл.") }
+                    guard let url, url.isFileURL else { throw ShareFailure("Не удалось прочитать файл.") }
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                     let file = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
                     guard file.isRegularFile == true, let size = file.fileSize else {
                         throw ShareFailure("Можно отправлять отдельные файлы.")
                     }
                     guard size <= maxBytes else { throw ShareFailure("Файл превышает 64 МиБ.") }
-                    var name = provider.suggestedName ?? url.lastPathComponent
+                    var name = suggestedName ?? url.lastPathComponent
                     if URL(fileURLWithPath: name).pathExtension.isEmpty && !url.pathExtension.isEmpty {
                         name += "." + url.pathExtension
                     }
@@ -246,6 +249,15 @@ final class FileShareController: UIViewController {
                 } catch {
                     continuation.resume(throwing: error)
                 }
+            }
+            if let type {
+                provider.loadFileRepresentation(forTypeIdentifier: type, completionHandler: finish)
+            } else if provider.hasItemConformingToTypeIdentifier(fileURL) {
+                provider.loadItem(forTypeIdentifier: fileURL, options: nil) { item, error in
+                    finish(item as? URL, error)
+                }
+            } else {
+                continuation.resume(throwing: ShareFailure("В выбранном наборе есть неподдерживаемый тип."))
             }
         }
     }
