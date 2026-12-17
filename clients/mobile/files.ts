@@ -53,9 +53,19 @@ export function reserveFiles(items: Picked[]): { accepted: PendingFile[]; reject
 }
 
 export const localFiles = {
-  async body(item: PendingFile): Promise<BodyInit | null> {
+  async upload(item: PendingFile, url: string, token: string, signal: AbortSignal) {
     const file = new File(item.uri);
-    return file.exists ? (file as unknown as BodyInit) : null;
+    if (!file.exists) return null;
+    return file.upload(url, {
+      httpMethod: 'PUT',
+      mimeType: 'application/octet-stream',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-File-Name': encodeURIComponent(item.name),
+      },
+      sessionType: 'foreground',
+      signal,
+    });
   },
   release(item: PendingFile) {
     try {

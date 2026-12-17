@@ -5,12 +5,12 @@ import * as Clipboard from 'expo-clipboard';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
-import { useIncomingShare } from 'expo-sharing';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
 import { formatSize, makeStorage, message, Sync } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
 import { chooseDocuments, choosePhotos, localFiles, reserveFiles, saveAttachment } from './files';
+import { useIncomingFiles } from './incomingFiles';
 
 const secretKey = 'personal-sync-session';
 const lanHost = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_PERSONAL_SYNC_LAN_HOST : undefined;
@@ -65,11 +65,7 @@ function Screen() {
   const [feedback, setFeedback] = useState('');
   const [autoClipboard, setAutoClipboard] = useState(false);
   const [fileBusy, setFileBusy] = useState(false);
-  const incomingShare = useIncomingShare();
-  const sharedFiles = Platform.OS === 'android' ? incomingShare.resolvedSharedPayloads.flatMap((item) =>
-    item.contentUri?.startsWith('file://') && item.contentType !== 'website'
-      ? [{ uri: item.contentUri, name: item.originalName || 'Вложение' }]
-      : []) : [];
+  const { files: sharedFiles, clear: clearSharedFiles } = useIncomingFiles();
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
   const scanHandled = useRef(false);
@@ -211,7 +207,7 @@ function Screen() {
             </View>
             {sharedFiles.length > 0 && (
               <Button title={`Отправить из «Поделиться» · ${sharedFiles.length}`} disabled={fileBusy}
-                action={() => choose(async () => sharedFiles, incomingShare.clearSharedPayloads)} />
+                action={() => choose(async () => sharedFiles, clearSharedFiles)} />
             )}
             <View style={styles.fileButtons}>
               <Text style={styles.text}>Автоматический буфер</Text>

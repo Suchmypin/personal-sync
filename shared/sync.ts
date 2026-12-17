@@ -89,7 +89,7 @@ export class Sync {
     private newId: () => string,
     private lanHost?: string,
     private localFiles?: {
-      body(file: PendingFile): Promise<BodyInit | null>;
+      upload(file: PendingFile, url: string, token: string, signal: AbortSignal): Promise<{ status: number; body: string } | null>;
       release(file: PendingFile): void;
     },
   ) {}
@@ -178,7 +178,8 @@ export class Sync {
 
   sendFiles(files: PendingFile[]) {
     return this.exclusive(async () => {
-      if (!this.session || files.length === 0) return;
+      if (files.length === 0) return;
+      if (!this.session) throw new HttpError(401, 'missing_session');
       await this.save({ ...this.cache, pending: [...this.cache.pending, ...files] });
       this.status = 'В очереди на отправку';
       this.onUpdate();
@@ -186,27 +187,18 @@ export class Sync {
   }
 
   private async upload(session: Session, file: PendingFile) {
-    const body = await this.localFiles?.body(file);
-    if (!body) return 'Локальная копия файла недоступна.';
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 120_000);
     try {
-      const response = await this.transport(`${session.url}/v1/files/${file.id}`, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${session.token}`,
-          'Content-Type': 'application/octet-stream',
-          'X-File-Name': encodeURIComponent(file.name),
-        },
-        signal: controller.signal,
-        body,
-        redirect: 'error',
-      });
-      if (!response.ok) {
-        const failure = await response.json().catch(() => ({}));
-        throw new HttpError(response.status, failure.code ?? 'file_too_large');
+      const response = await this.localFiles?.upload(file, `${session.url}/v1/files/${file.id}`, session.token, controller.signal);
+      if (!response) return 'Локальная копия файла недоступна.';
+      if (response.status < 200 || response.status >= 300) {
+        let code = response.status === 413 ? 'file_too_large' : 'http_error';
+        try {
+          code = JSON.parse(response.body).code ?? code;
+        } catch { /* Прокси может вернуть ошибку без JSON. */ }
+        throw new HttpError(response.status, code);
       }
-      await response.text();
     } finally {
       clearTimeout(timer);
     }
