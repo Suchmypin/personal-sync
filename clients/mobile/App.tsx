@@ -1,10 +1,11 @@
-import { useEffect, useReducer, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { AppState, FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
 import { makeStorage, message, Sync } from '../../shared/sync';
 
@@ -52,6 +53,9 @@ function Screen() {
   const [name, setName] = useState(Platform.OS === 'ios' ? 'iPhone' : 'Android');
   const [busy, setBusy] = useState(true);
   const [feedback, setFeedback] = useState('');
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const [scanning, setScanning] = useState(false);
+  const scanHandled = useRef(false);
 
   useEffect(() => {
     sync.onUpdate = update;
@@ -75,6 +79,41 @@ function Screen() {
   function action(work: () => Promise<void>) {
     setFeedback('');
     void work().catch((error: unknown) => setFeedback(message(error)));
+  }
+
+  async function openScanner() {
+    try {
+      const permission = cameraPermission?.granted ? cameraPermission : await requestCameraPermission();
+      if (!permission.granted) {
+        setFeedback('Разреши доступ к камере в настройках или введи код вручную.');
+        return;
+      }
+      scanHandled.current = false;
+      setFeedback('');
+      setScanning(true);
+    } catch {
+      setFeedback('Не удалось открыть камеру. Код можно ввести вручную.');
+    }
+  }
+
+  function readQr(data: string) {
+    if (scanHandled.current) return;
+    scanHandled.current = true;
+    setScanning(false);
+    try {
+      const payload = JSON.parse(data);
+      if (payload?.type !== 'personal-sync-pair'
+          || typeof payload.url !== 'string'
+          || typeof payload.code !== 'string'
+          || !/^[A-Za-z0-9_-]{24}$/.test(payload.code)) {
+        throw new Error('invalid_qr');
+      }
+      setServer(payload.url);
+      setCode(payload.code);
+      setFeedback('Адрес и код заполнены. Нажми «Подключить».');
+    } catch {
+      setFeedback('Этот QR-код не подходит. Открой панель Personal Sync и выпусти новый.');
+    }
   }
 
   return (
@@ -132,9 +171,24 @@ function Screen() {
           />
           <Button title="Выйти из подключения" secondary action={() => action(() => sync.disconnect())} />
         </>
+      ) : scanning ? (
+        <View style={styles.scanner}>
+          <Text style={styles.status}>Наведи камеру на QR-код с панели сервера.</Text>
+          <CameraView
+            style={styles.camera}
+            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={({ data }) => readQr(data)}
+            onMountError={() => {
+              setScanning(false);
+              setFeedback('Камера недоступна. Введи код вручную.');
+            }}
+          />
+          <Button title="Закрыть камеру" secondary action={() => setScanning(false)} />
+        </View>
       ) : (
         <View style={styles.actions}>
           <Text style={styles.status}>Подключи устройство по одноразовому коду.</Text>
+          <Button title="Сканировать QR" secondary disabled={busy} action={() => void openScanner()} />
           <TextInput style={styles.input} placeholder="https://сервер" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={server} onChangeText={setServer} />
           <TextInput style={styles.input} placeholder="Код подключения" autoCapitalize="none" autoCorrect={false} value={code} onChangeText={setCode} />
           <TextInput style={styles.input} placeholder="Имя устройства" value={name} onChangeText={setName} />
@@ -177,4 +231,6 @@ const styles = StyleSheet.create({
   text: { color: '#15263b', fontSize: 16 },
   error: { color: '#982b2b', marginBottom: 8 },
   paste: { width: '100%', height: 44 },
+  scanner: { flex: 1, gap: 8 },
+  camera: { flex: 1, maxHeight: 420, backgroundColor: '#15263b' },
 });

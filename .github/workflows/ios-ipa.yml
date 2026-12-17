@@ -55,16 +55,17 @@ jobs:
           app="${apps[0]}"
           test -s "$app/main.jsbundle"
           binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")
           xcrun lipo -archs "$app/$binary" | grep -qw arm64
           mkdir -p "$RUNNER_TEMP/personal-sync-ipa/Payload"
           ditto "$app" "$RUNNER_TEMP/personal-sync-ipa/Payload/$(basename "$app")"
           cd "$RUNNER_TEMP/personal-sync-ipa"
-          zip -qry -y PersonalSync-0.1.0.ipa Payload
-          unzip -tq PersonalSync-0.1.0.ipa
+          zip -qry -y "PersonalSync-$version.ipa" Payload
+          unzip -tq "PersonalSync-$version.ipa"
       - uses: actions/upload-artifact@v4
         with:
-          name: PersonalSync-0.1.0-unsigned-ipa
-          path: ${{ runner.temp }}/personal-sync-ipa/PersonalSync-0.1.0.ipa
+          name: PersonalSync-unsigned-ipa
+          path: ${{ runner.temp }}/personal-sync-ipa/PersonalSync-*.ipa
           if-no-files-found: error
       - name: Retain build log on failure
         if: failure()
