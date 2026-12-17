@@ -74,6 +74,8 @@ private final class BlockRedirects: NSObject, URLSessionTaskDelegate {
 final class FileShareController: UIViewController {
     private let titleLabel = UILabel()
     private let status = UILabel()
+    private let preview = UIStackView()
+    private let indicator = UIProgressView(progressViewStyle: .default)
     private let send = UIButton(type: .system)
     private let cancel = UIButton(type: .system)
     private let network = URLSession(configuration: .ephemeral, delegate: BlockRedirects(), delegateQueue: nil)
@@ -83,17 +85,39 @@ final class FileShareController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        titleLabel.text = "Отправить в Personal Sync"
+        titleLabel.text = "Personal Sync"
         titleLabel.font = .preferredFont(forTextStyle: .title2)
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.numberOfLines = 0
         status.numberOfLines = 0
         status.textColor = .secondaryLabel
-        send.setTitle("Отправить", for: .normal)
-        cancel.setTitle("Отмена", for: .normal)
+        status.font = .preferredFont(forTextStyle: .footnote)
+        status.adjustsFontForContentSizeCategory = true
+        let accent = UIColor(red: 0.09, green: 0.31, blue: 0.65, alpha: 1)
+        var sendStyle = UIButton.Configuration.filled()
+        sendStyle.title = "Отправить"
+        sendStyle.image = UIImage(systemName: "arrow.up")
+        sendStyle.imagePadding = 8
+        sendStyle.cornerStyle = .large
+        sendStyle.baseBackgroundColor = accent
+        sendStyle.baseForegroundColor = .white
+        sendStyle.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
+        send.configuration = sendStyle
+        var cancelStyle = UIButton.Configuration.plain()
+        cancelStyle.title = "Закрыть"
+        cancel.configuration = cancelStyle
+        preview.axis = .vertical
+        preview.spacing = 8
+        preview.isLayoutMarginsRelativeArrangement = true
+        preview.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
+        preview.backgroundColor = .secondarySystemGroupedBackground
+        preview.layer.cornerRadius = 14
+        preview.isHidden = true
+        indicator.progressTintColor = accent
+        indicator.isHidden = true
         send.addTarget(self, action: #selector(startUpload), for: .touchUpInside)
         cancel.addTarget(self, action: #selector(close), for: .touchUpInside)
-        let content = UIStackView(arrangedSubviews: [titleLabel, status, send, cancel])
+        let content = UIStackView(arrangedSubviews: [titleLabel, preview, status, indicator, send, cancel])
         content.axis = .vertical
         content.spacing = 12
         let scroll = UIScrollView()
@@ -103,7 +127,7 @@ final class FileShareController: UIViewController {
         content.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            scroll.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 20),
@@ -113,9 +137,65 @@ final class FileShareController: UIViewController {
             content.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40),
         ])
         let connected = Connection.load() != nil
-        send.isHidden = !connected
-        status.text = connected ? "Отправить в твоё хранилище." :
-            "Открой Personal Sync и подключись один раз в приложении."
+        send.isEnabled = false
+        status.text = connected ? "Подготавливаем вложения…" :
+            "Открой Personal Sync один раз и проверь подключение. Затем повтори отправку."
+        guard connected else { return }
+        prepare()
+    }
+
+    private func renderPreview() {
+        preview.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        preview.isHidden = items.isEmpty
+        for item in items.prefix(3) {
+            let label = UILabel()
+            label.font = .preferredFont(forTextStyle: .subheadline)
+            label.adjustsFontForContentSizeCategory = true
+            label.numberOfLines = 2
+            label.lineBreakMode = .byTruncatingMiddle
+            let symbol: String
+            switch item {
+            case .file(let file):
+                symbol = "doc"
+                label.text = file.name
+            case .text(_, let value):
+                symbol = "text.alignleft"
+                label.text = value
+            }
+            let icon = UIImageView(image: UIImage(systemName: symbol))
+            icon.tintColor = .secondaryLabel
+            icon.contentMode = .scaleAspectFit
+            icon.widthAnchor.constraint(equalToConstant: 22).isActive = true
+            let row = UIStackView(arrangedSubviews: [icon, label])
+            row.alignment = .center
+            row.spacing = 10
+            preview.addArrangedSubview(row)
+        }
+        if items.count > 3 {
+            let more = UILabel()
+            more.font = .preferredFont(forTextStyle: .footnote)
+            more.textColor = .secondaryLabel
+            more.text = "Ещё: \(items.count - 3)"
+            preview.addArrangedSubview(more)
+        }
+    }
+
+    private func prepare() {
+        progress = Task {
+            defer { progress = nil }
+            do {
+                try await loadItems()
+                try Task.checkCancellation()
+                renderPreview()
+                status.text = "В личное хранилище"
+                send.isEnabled = true
+            } catch is CancellationError {
+                items.forEach { $0.removeTemporaryFile() }
+                items.removeAll()
+            } catch {
+                status.text = error.localizedDescription
+            }
+        }
     }
 
     @objc private func close() {
@@ -125,11 +205,14 @@ final class FileShareController: UIViewController {
     }
 
     @objc private func startUpload() {
-        view.endEditing(true)
+        guard progress == nil, !items.isEmpty else { return }
         send.isEnabled = false
+        indicator.progress = 0
+        indicator.isHidden = false
+        let total = items.count
         progress = Task {
             defer {
-                send.isEnabled = true
+                send.isEnabled = !items.isEmpty && Connection.load() != nil && !send.isHidden
                 progress = nil
             }
             do {
@@ -137,7 +220,6 @@ final class FileShareController: UIViewController {
                     send.isHidden = true
                     throw ShareFailure("Открой Personal Sync и проверь подключение.")
                 }
-                if items.isEmpty { try await loadItems() }
                 while let item = items.first {
                     try Task.checkCancellation()
                     switch item {
@@ -150,6 +232,7 @@ final class FileShareController: UIViewController {
                     }
                     items.removeFirst()
                     item.removeTemporaryFile()
+                    indicator.setProgress(Float(total - items.count) / Float(total), animated: true)
                 }
                 status.text = "Отправлено"
                 extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
@@ -157,6 +240,8 @@ final class FileShareController: UIViewController {
                 return
             } catch {
                 status.text = error.localizedDescription
+                renderPreview()
+                indicator.isHidden = true
             }
         }
     }

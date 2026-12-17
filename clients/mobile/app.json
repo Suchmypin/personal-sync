@@ -3,30 +3,51 @@
     "name": "Personal Sync",
     "slug": "personal-sync",
     "scheme": "personal-sync",
-    "platforms": ["android", "ios"],
-    "version": "0.1.5",
-    "ios": { "bundleIdentifier": "app.personalsync.mobile", "buildNumber": "6" },
-    "android": { "package": "app.personalsync.mobile" },
+    "platforms": [
+      "android",
+      "ios"
+    ],
+    "version": "0.1.6",
+    "ios": {
+      "bundleIdentifier": "app.personalsync.mobile",
+      "buildNumber": "7"
+    },
+    "android": {
+      "package": "app.personalsync.mobile"
+    },
     "plugins": [
       "expo-secure-store",
       "./plugins/withIosFileShare.cjs",
-      ["expo-camera", {
-        "cameraPermission": "Personal Sync использует камеру для сканирования QR-кода подключения.",
-        "microphonePermission": false,
-        "recordAudioAndroid": false
-      }],
-      ["expo-image-picker", {
-        "photosPermission": "Personal Sync выбирает фото и видео для отправки в хранилище.",
-        "cameraPermission": false,
-        "microphonePermission": false
-      }],
-      ["expo-sharing", {
-        "android": {
-          "enabled": true,
-          "singleShareMimeTypes": ["*/*"],
-          "multipleShareMimeTypes": ["*/*"]
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Personal Sync использует камеру для сканирования QR-кода подключения.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
-      }]
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Personal Sync выбирает фото и видео для отправки в хранилище.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-sharing",
+        {
+          "android": {
+            "enabled": true,
+            "singleShareMimeTypes": [
+              "*/*"
+            ],
+            "multipleShareMimeTypes": [
+              "*/*"
+            ]
+          }
+        }
+      ]
     ]
   }
 }

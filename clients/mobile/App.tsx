@@ -80,7 +80,9 @@ function Screen() {
   const [feedback, setFeedback] = useState('');
   const [autoClipboard, setAutoClipboard] = useState(false);
   const [fileBusy, setFileBusy] = useState(false);
-  const [sheet, setSheet] = useState<'files' | 'settings' | null>(null);
+  const [sheet, setSheet] = useState<'settings' | null>(null);
+  const [fileOptions, setFileOptions] = useState(false);
+  const choosingFile = useRef(false);
   const [manualPairing, setManualPairing] = useState(false);
   const { files: sharedFiles, clear: clearSharedFiles } = useIncomingFiles();
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
@@ -130,9 +132,10 @@ function Screen() {
   }
 
   function choose(picker: typeof chooseDocuments, afterQueued?: () => void) {
-    if (fileBusy) return;
+    if (choosingFile.current) return;
+    choosingFile.current = true;
     setFileBusy(true);
-    setSheet(null);
+    setFileOptions(false);
     action(async () => {
       try {
         const files = await picker();
@@ -146,7 +149,10 @@ function Screen() {
           throw error;
         }
         if (rejected) setFeedback(`Пропущено: ${rejected}. Файл должен быть доступен и занимать до 64 МиБ.`);
+      } catch (error) {
+        setFeedback(`Файл не добавлен. ${message(error)}`);
       } finally {
+        choosingFile.current = false;
         setFileBusy(false);
       }
     });
@@ -221,8 +227,14 @@ function Screen() {
               })} />
             )}
             </View>
-            <Button title="Отправить файл" secondary disabled={fileBusy} action={() => setSheet('files')} />
+            <Button title={fileBusy ? "Выбираем…" : "Прикрепить"} secondary disabled={fileBusy} action={() => setFileOptions(!fileOptions)} />
           </View>
+          {fileOptions && (
+            <View style={styles.attachmentOptions}>
+              <Button title="Файлы" secondary action={() => choose(chooseDocuments)} />
+              <Button title="Фото и видео" secondary action={() => choose(choosePhotos)} />
+            </View>
+          )}
           {sharedFiles.length > 0 && (
             <Button title={`Отправить из «Поделиться» · ${sharedFiles.length}`} disabled={fileBusy}
               action={() => choose(async () => sharedFiles, clearSharedFiles)} />
@@ -259,16 +271,8 @@ function Screen() {
           <Modal visible={sheet !== null} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
             <View style={styles.scrim}>
               <SafeAreaView edges={['bottom']} style={styles.sheet}>
-                {sheet === 'files' ? (
-                  <>
-                    <Text style={styles.sheetHeading}>Отправить файл</Text>
-                    <Button title="Выбрать файл" secondary disabled={fileBusy} action={() => choose(chooseDocuments)} />
-                    <Button title="Фото и видео" secondary disabled={fileBusy} action={() => choose(choosePhotos)} />
-                  </>
-                ) : (
-                  <>
                     <Text style={styles.sheetHeading}>Настройки</Text>
-                    <View style={styles.fileButtons}>
+                <View style={styles.fileButtons}>
                       <Text style={styles.text}>Автоматический буфер</Text>
                       <Switch accessibilityLabel="Автоматический буфер" value={autoClipboard}
                         onValueChange={(enabled) => action(async () => {
@@ -288,8 +292,6 @@ function Screen() {
                       await sync.disconnect();
                       setSheet(null);
                     })} />
-                  </>
-                )}
                 <Button title="Готово" secondary action={() => setSheet(null)} />
               </SafeAreaView>
             </View>
@@ -363,6 +365,7 @@ const styles = StyleSheet.create({
   fileButtons: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   primaryActions: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginBottom: 12 },
   pasteGroup: { flex: 1 },
+  attachmentOptions: { flexDirection: 'row', gap: 8, marginBottom: 12 },
   scrim: { flex: 1, backgroundColor: '#0f1b3c70', justifyContent: 'flex-end' },
   sheet: { padding: 20, gap: 10, borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: '#f5f7fb' },
   sheetHeading: { color: '#15263b', fontSize: 22, fontWeight: '700', marginBottom: 4 },
