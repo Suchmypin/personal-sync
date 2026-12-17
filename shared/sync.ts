@@ -229,6 +229,7 @@ export class Sync {
     void this.exclusive(async () => {
       const session = this.session;
       if (!session) return;
+      const previousStatus = this.status;
       try {
         for (const pending of this.cache.pending) {
           if (pending.error) continue;
@@ -264,7 +265,7 @@ export class Sync {
       } catch (error) {
         this.status = message(error);
       }
-      this.onUpdate();
+      if (this.status !== previousStatus) this.onUpdate();
     }).finally(() => {
       this.refreshQueued = false;
       if (this.refreshAgain) {

@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Security
 import UIKit
 import UniformTypeIdentifiers
@@ -75,6 +76,7 @@ final class FileShareController: UIViewController {
     private let titleLabel = UILabel()
     private let status = UILabel()
     private let preview = UIStackView()
+    private let activity = UIActivityIndicatorView(style: .medium)
     private let indicator = UIProgressView(progressViewStyle: .default)
     private let send = UIButton(type: .system)
     private let cancel = UIButton(type: .system)
@@ -84,7 +86,7 @@ final class FileShareController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = .systemGroupedBackground
         titleLabel.text = "Personal Sync"
         titleLabel.font = .preferredFont(forTextStyle: .title2)
         titleLabel.adjustsFontForContentSizeCategory = true
@@ -103,8 +105,10 @@ final class FileShareController: UIViewController {
         sendStyle.baseForegroundColor = .white
         sendStyle.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
         send.configuration = sendStyle
-        var cancelStyle = UIButton.Configuration.plain()
+        var cancelStyle = UIButton.Configuration.gray()
         cancelStyle.title = "Закрыть"
+        cancelStyle.cornerStyle = .large
+        cancelStyle.contentInsets = sendStyle.contentInsets
         cancel.configuration = cancelStyle
         preview.axis = .vertical
         preview.spacing = 8
@@ -117,17 +121,29 @@ final class FileShareController: UIViewController {
         indicator.isHidden = true
         send.addTarget(self, action: #selector(startUpload), for: .touchUpInside)
         cancel.addTarget(self, action: #selector(close), for: .touchUpInside)
-        let content = UIStackView(arrangedSubviews: [titleLabel, preview, status, indicator, send, cancel])
+        let content = UIStackView(arrangedSubviews: [titleLabel, preview])
         content.axis = .vertical
         content.spacing = 12
+        let statusRow = UIStackView(arrangedSubviews: [activity, status])
+        statusRow.alignment = .center
+        statusRow.spacing = 8
+        let actions = UIStackView(arrangedSubviews: [cancel, send])
+        actions.distribution = .fillEqually
+        actions.spacing = 10
+        let footer = UIStackView(arrangedSubviews: [statusRow, indicator, actions])
+        footer.axis = .vertical
+        footer.spacing = 12
+        activity.hidesWhenStopped = true
         let scroll = UIScrollView()
         view.addSubview(scroll)
+        view.addSubview(footer)
         scroll.addSubview(content)
         scroll.translatesAutoresizingMaskIntoConstraints = false
         content.translatesAutoresizingMaskIntoConstraints = false
+        footer.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            scroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -12),
             scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 20),
@@ -135,6 +151,9 @@ final class FileShareController: UIViewController {
             content.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 20),
             content.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
             content.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40),
+            footer.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20),
+            footer.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20),
+            footer.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
         ])
         let connected = Connection.load() != nil
         send.isEnabled = false
@@ -144,9 +163,20 @@ final class FileShareController: UIViewController {
         prepare()
     }
 
-    private func renderPreview() {
+    private func renderPreview(photo: UIImage? = nil) {
         preview.arrangedSubviews.forEach { $0.removeFromSuperview() }
         preview.isHidden = items.isEmpty
+        if let photo {
+            let image = UIImageView(image: photo)
+            image.contentMode = .scaleAspectFit
+            image.backgroundColor = .tertiarySystemGroupedBackground
+            image.clipsToBounds = true
+            image.layer.cornerRadius = 10
+            image.isAccessibilityElement = true
+            image.accessibilityLabel = "Предпросмотр фото"
+            image.heightAnchor.constraint(equalToConstant: 188).isActive = true
+            preview.addArrangedSubview(image)
+        }
         for item in items.prefix(3) {
             let label = UILabel()
             label.font = .preferredFont(forTextStyle: .subheadline)
@@ -181,12 +211,17 @@ final class FileShareController: UIViewController {
     }
 
     private func prepare() {
+        activity.startAnimating()
         progress = Task {
-            defer { progress = nil }
+            defer {
+                activity.stopAnimating()
+                progress = nil
+            }
             do {
                 try await loadItems()
+                let photo = await firstPhotoPreview()
                 try Task.checkCancellation()
-                renderPreview()
+                renderPreview(photo: photo)
                 status.text = "В личное хранилище"
                 send.isEnabled = true
             } catch is CancellationError {
@@ -198,6 +233,26 @@ final class FileShareController: UIViewController {
         }
     }
 
+    private func firstPhotoPreview() async -> UIImage? {
+        guard let file = items.compactMap({ item -> Attachment? in
+            guard case .file(let file) = item,
+                  let type = UTType(filenameExtension: URL(fileURLWithPath: file.name).pathExtension),
+                  type.conforms(to: .image) else { return nil }
+            return file
+        }).first else { return nil }
+        let url = file.url
+        let thumbnail = await Task.detached(priority: .userInitiated) {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil as CGImage? }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 700,
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }.value
+        return thumbnail.map { UIImage(cgImage: $0) }
+    }
+
     @objc private func close() {
         progress?.cancel()
         items.forEach { $0.removeTemporaryFile() }
@@ -207,11 +262,13 @@ final class FileShareController: UIViewController {
     @objc private func startUpload() {
         guard progress == nil, !items.isEmpty else { return }
         send.isEnabled = false
+        activity.startAnimating()
         indicator.progress = 0
         indicator.isHidden = false
         let total = items.count
         progress = Task {
             defer {
+                activity.stopAnimating()
                 send.isEnabled = !items.isEmpty && Connection.load() != nil && !send.isHidden
                 progress = nil
             }
@@ -240,7 +297,7 @@ final class FileShareController: UIViewController {
                 return
             } catch {
                 status.text = error.localizedDescription
-                renderPreview()
+                renderPreview(photo: await firstPhotoPreview())
                 indicator.isHidden = true
             }
         }

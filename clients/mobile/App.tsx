@@ -1,5 +1,5 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
-import { AppState, FlatList, Image, Modal, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { memo, useEffect, useReducer, useRef, useState } from 'react';
+import { AccessibilityInfo, ActivityIndicator, AppState, Button as NativeButton, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as Crypto from 'expo-crypto';
@@ -7,8 +7,8 @@ import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
-import { ClipboardPaste, Copy, Download, FileText, Images, Paperclip, Settings } from 'lucide-react-native';
-import { formatSize, makeStorage, message, Sync, type FileEntry, type Session } from '../../shared/sync';
+import { Check, ClipboardPaste, Copy, Download, FileText, Images, Paperclip, Settings } from 'lucide-react-native';
+import { formatSize, makeStorage, message, Sync, type Entry, type FileEntry, type Session } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
 import { chooseDocuments, choosePhotos, localFiles, reserveFiles, saveAttachment } from './files';
 import { useIncomingFiles } from './incomingFiles';
@@ -78,6 +78,43 @@ function AttachmentPreview({ entry, session }: { entry: FileEntry; session: Sess
   );
 }
 
+type FileFeedback = { id: string; state: 'download' | 'open' | 'error'; progress?: number };
+
+const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, onPress }: {
+  entry: Entry;
+  session: Session | null;
+  copied: boolean;
+  transfer?: FileFeedback;
+  onPress: (entry: Entry) => void;
+}) {
+  const file = entry.kind === 'file';
+  const working = transfer?.state === 'download' || transfer?.state === 'open';
+  const caption = transfer?.state === 'download' ? `Скачиваем…${transfer.progress ? ` ${transfer.progress}%` : ''}`
+    : transfer?.state === 'open' ? 'Готово к сохранению'
+    : transfer?.state === 'error' ? 'Сбой загрузки · Повторить'
+    : file ? formatSize(entry.file_size) : undefined;
+  const text = file ? entry.file_name : entry.text;
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.entry, pressed && styles.entryPressed]}
+      onPress={() => onPress(entry)}
+      disabled={working}
+      accessibilityRole="button"
+      accessibilityLabel={text}
+      accessibilityState={{ busy: working, disabled: working }}
+      accessibilityHint={file ? 'Скачивает файл и открывает меню сохранения' : 'Копирует текст'}>
+      {file && <AttachmentPreview entry={entry} session={session} />}
+      <View style={styles.entryBody}>
+        <Text style={styles.text} numberOfLines={file ? 2 : 5}>{text}</Text>
+        {caption && <Text numberOfLines={1} style={[styles.meta, transfer?.state === 'error' && styles.errorText]}>{caption}</Text>}
+      </View>
+      {working ? <ActivityIndicator size="small" color={accent} />
+        : file ? <Download size={19} color={muted} />
+        : copied ? <Check size={19} color="#258159" /> : <Copy size={18} color={muted} />}
+    </Pressable>
+  );
+});
+
 function Button({ title, action, disabled = false, secondary = false }: {
   title: string; action: () => void; disabled?: boolean; secondary?: boolean;
 }) {
@@ -104,6 +141,11 @@ function Screen() {
   const [fileBusy, setFileBusy] = useState(false);
   const [sheet, setSheet] = useState<'settings' | null>(null);
   const [fileOptions, setFileOptions] = useState(false);
+  const [copiedId, setCopiedId] = useState<string>();
+  const [toast, setToast] = useState('');
+  const [fileFeedback, setFileFeedback] = useState<FileFeedback>();
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const downloading = useRef(false);
   const choosingFile = useRef(false);
   const [manualPairing, setManualPairing] = useState(false);
   const { files: sharedFiles, clear: clearSharedFiles } = useIncomingFiles();
@@ -142,11 +184,42 @@ function Screen() {
       subscription.remove();
       clipboardChanges?.remove();
       clearInterval(timer);
+      clearTimeout(toastTimer.current);
       sync.stop();
       sync.onUpdate = () => {};
       sync.onIncoming = () => {};
     };
   }, []);
+
+  function showToast(value: string) {
+    clearTimeout(toastTimer.current);
+    setToast(value);
+    toastTimer.current = setTimeout(() => {
+      setToast('');
+      setCopiedId(undefined);
+    }, 1900);
+    AccessibilityInfo.announceForAccessibility(value);
+  }
+
+  const openEntry = useRef((entry: Entry) => {
+    if (entry.kind === 'text') {
+      void clipboard.copy(entry.text).then(() => {
+        setCopiedId(entry.id);
+        showToast('Скопировано');
+      }).catch(() => showToast('Не удалось скопировать'));
+      return;
+    }
+    if (!sync.session || downloading.current) return;
+    downloading.current = true;
+    setFileFeedback({ id: entry.id, state: 'download' });
+    void saveAttachment(
+      sync.session, entry,
+      (progress) => setFileFeedback({ id: entry.id, state: 'download', progress }),
+      () => setFileFeedback({ id: entry.id, state: 'open' }),
+    ).then(() => setFileFeedback(undefined))
+      .catch(() => setFileFeedback({ id: entry.id, state: 'error' }))
+      .finally(() => { downloading.current = false; });
+  }).current;
 
   function action(work: () => Promise<void>) {
     setFeedback('');
@@ -228,7 +301,9 @@ function Screen() {
           <Text style={styles.heading}>LocalSync</Text>
           <View style={styles.connection}>
             <View style={[styles.dot, connected && styles.dotConnected]} />
-            <Text style={styles.connectionText}>{connectionLabel}</Text>
+            <Text style={styles.connectionText}>{connectionLabel}
+              {sync.cache.pending.length > 0 ? ` · В очереди: ${sync.cache.pending.length}` : ''}
+            </Text>
           </View>
         </View>
         {sync.session && (
@@ -244,46 +319,34 @@ function Screen() {
             <Button title={`Отправить из «Поделиться» · ${sharedFiles.length}`} disabled={fileBusy}
               action={() => choose(async () => sharedFiles, clearSharedFiles)} />
           )}
-          {(feedback || sync.cache.pending.length > 0 || (sync.status && sync.status !== 'Синхронизировано' && sync.status !== 'Устройство подключено'))
-            ? <Text style={styles.status} accessibilityLiveRegion="polite">
-              {feedback || sync.status}{sync.cache.pending.length ? ` · В очереди: ${sync.cache.pending.length}` : ''}
-            </Text>
-            : null}
-          {sync.cache.pending.filter((item) => item.error).map((item) => (
-            <View key={item.id} style={styles.actions}>
-              <Text style={styles.error}>{item.error}</Text>
-              <Button title="Убрать из очереди" secondary action={() => action(() => sync.dismissFailed(item.id))} />
-            </View>
-          ))}
           <FlatList
             style={styles.feed}
             contentContainerStyle={styles.feedContent}
             data={sync.cache.entries}
             keyExtractor={(item) => item.id}
             ListEmptyComponent={<Text style={styles.status}>История пока пуста</Text>}
+            maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 24 }}
             refreshing={false}
             onRefresh={() => sync.refresh()}
-            renderItem={({ item }) => (
-              <Pressable style={({ pressed }) => [styles.entry, pressed && styles.entryPressed]} onPress={() => action(async () => {
-                if (item.kind === 'file') {
-                  if (sync.session) await saveAttachment(sync.session, item);
-                } else {
-                  await clipboard.copy(item.text);
-                  setFeedback('Скопировано');
-                }
-              })} accessibilityHint={item.kind === 'file' ? 'Открывает сохранение файла' : 'Копирует текст'}>
-                {item.kind === 'file' && <AttachmentPreview entry={item} session={sync.session} />}
-                <View style={styles.entryBody}>
-                  <Text style={styles.text} numberOfLines={item.kind === 'file' ? 2 : 5}>
-                    {item.kind === 'file' ? item.file_name : item.text}
-                  </Text>
-                  {item.kind === 'file' && <Text style={styles.meta}>{formatSize(item.file_size)}</Text>}
+            ListHeaderComponent={sync.cache.pending.some((item) => item.error) ? (
+              <View>{sync.cache.pending.filter((item) => item.error).map((item) => (
+                <View key={item.id} style={styles.actions}>
+                  <Text style={styles.error}>{item.error}</Text>
+                  <Button title="Убрать из очереди" secondary action={() => action(() => sync.dismissFailed(item.id))} />
                 </View>
-                {item.kind === 'file' ? <Download size={19} color={muted} /> : <Copy size={18} color={muted} />}
-              </Pressable>
+              ))}</View>
+            ) : undefined}
+            renderItem={({ item }) => (
+              <FeedCard entry={item} session={sync.session} copied={copiedId === item.id}
+                transfer={fileFeedback?.id === item.id ? fileFeedback : undefined} onPress={openEntry} />
             )}
           />
           <View style={styles.dock}>
+            {!!(toast || feedback) && (
+              <View pointerEvents="none" style={styles.notice} accessibilityLiveRegion="polite">
+                <Text style={styles.noticeText}>{toast || feedback}</Text>
+              </View>
+            )}
             {fileOptions && (
               <View style={styles.attachmentOptions}>
                 <Pressable style={styles.fileOption} accessibilityRole="button" onPress={() => choose(chooseDocuments)}>
@@ -322,17 +385,22 @@ function Screen() {
                 accessibilityState={{ expanded: fileOptions, disabled: fileBusy }}
                 disabled={fileBusy} onPress={() => setFileOptions(!fileOptions)}
                 style={[styles.attach, fileOptions && styles.attachSelected, fileBusy && styles.disabled]}>
-                <Paperclip size={20} color={accent} />
+                {fileBusy ? <ActivityIndicator size="small" color={accent} /> : <Paperclip size={20} color={accent} />}
                 <Text style={styles.secondaryText}>{fileBusy ? 'Выбор…' : 'Файл'}</Text>
               </Pressable>
             </View>
           </View>
-          <Modal visible={sheet !== null} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
-            <View style={styles.scrim}>
-              <SafeAreaView edges={['bottom']} style={styles.sheet}>
-                <Text style={styles.sheetHeading}>Настройки</Text>
-                <View style={styles.fileButtons}>
-                  <Text style={styles.text}>Автоматический буфер</Text>
+          <Modal visible={sheet !== null} animationType="slide" presentationStyle="pageSheet"
+            allowSwipeDismissal onRequestClose={() => setSheet(null)}>
+            <SafeAreaView style={styles.settingsSheet}>
+              <View style={styles.settingsHeader}>
+                <Text accessibilityRole="header" style={styles.sheetHeading}>Настройки</Text>
+                <NativeButton title="Готово" onPress={() => setSheet(null)} />
+              </View>
+              <ScrollView contentContainerStyle={styles.settingsContent} alwaysBounceVertical={false}>
+                {!connected && !!sync.status && <Text style={styles.errorText}>{sync.status}</Text>}
+                <View style={styles.settingsRow}>
+                  <Text style={styles.settingsLabel}>Автоматический буфер</Text>
                   <Switch accessibilityLabel="Автоматический буфер" value={autoClipboard}
                     onValueChange={(enabled) => action(async () => {
                       await SecureStore.setItemAsync(clipboardPreference, enabled ? 'on' : 'off');
@@ -347,13 +415,14 @@ function Screen() {
                 {Platform.OS === 'ios' && !shareSessionReady && (
                   <Text style={styles.error}>Подпись iOS не дала меню «Поделиться» доступ к подключению.</Text>
                 )}
-                <Button title="Выйти из подключения" secondary action={() => action(async () => {
-                  await sync.disconnect();
-                  setSheet(null);
-                })} />
-                <Button title="Готово" secondary action={() => setSheet(null)} />
-              </SafeAreaView>
-            </View>
+                <View style={styles.settingsRow}>
+                  <NativeButton title="Выйти из подключения" color="#982b2b" onPress={() => action(async () => {
+                    await sync.disconnect();
+                    setSheet(null);
+                  })} />
+                </View>
+              </ScrollView>
+            </SafeAreaView>
           </Modal>
         </>
       ) : scanning ? (
@@ -429,10 +498,10 @@ const styles = StyleSheet.create({
   meta: { color: '#47576e', fontSize: 12, marginBottom: 4 },
   text: { color: '#15263b', fontSize: 16 },
   error: { color: '#982b2b', marginBottom: 8 },
+  errorText: { color: '#982b2b' },
   paste: { width: '100%', height: 50 },
   scanner: { flex: 1, gap: 8 },
   camera: { flex: 1, maxHeight: 420, backgroundColor: '#15263b' },
-  fileButtons: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   primaryActions: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
   dock: { paddingTop: 9, paddingBottom: 8 },
   pasteFallback: { minHeight: 50, backgroundColor: accent, borderRadius: 12, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
@@ -441,7 +510,12 @@ const styles = StyleSheet.create({
   fileOption: { flex: 1, minHeight: 46, backgroundColor: '#fff', borderRadius: 12, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
   pasteGroup: { flex: 1 },
   attachmentOptions: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  scrim: { flex: 1, backgroundColor: '#0f1b3c70', justifyContent: 'flex-end' },
-  sheet: { padding: 20, gap: 10, borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: '#f5f7fb' },
-  sheetHeading: { color: '#15263b', fontSize: 22, fontWeight: '700', marginBottom: 4 },
+  notice: { position: 'absolute', bottom: '100%', alignSelf: 'center', zIndex: 2, maxWidth: '96%', borderRadius: 14, paddingVertical: 9, paddingHorizontal: 15, backgroundColor: '#22354f' },
+  noticeText: { color: '#fff', fontSize: 14, textAlign: 'center' },
+  settingsSheet: { flex: 1, backgroundColor: '#f2f2f7' },
+  settingsHeader: { minHeight: 55, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20 },
+  settingsContent: { padding: 20, gap: 12 },
+  settingsRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, backgroundColor: '#fff' },
+  settingsLabel: { flex: 1, color: '#15263b', fontSize: 16 },
+  sheetHeading: { color: '#15263b', fontSize: 22, fontWeight: '700' },
 });

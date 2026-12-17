@@ -77,7 +77,12 @@ export const localFiles = {
   },
 };
 
-export async function saveAttachment(session: Session, entry: FileEntry) {
+export async function saveAttachment(
+  session: Session,
+  entry: FileEntry,
+  onProgress: (progress: number) => void,
+  onOpen: () => void,
+) {
   const dir = new Directory(Paths.cache, 'received', entry.id);
   dir.create({ idempotent: true, intermediates: true });
   const file = new File(dir, entry.file_name);
@@ -90,12 +95,37 @@ export async function saveAttachment(session: Session, entry: FileEntry) {
       if (!response.ok || !response.body) throw new Error('download_failed');
       if (file.exists) file.delete();
       file.create();
-      await response.body.pipeTo(file.writableStream());
+      let received = 0;
+      let reported = 0;
+      const reader = response.body.getReader();
+      const writer = file.writableStream().getWriter();
+      try {
+        while (true) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          received += chunk.value.byteLength;
+          if (received > entry.file_size) throw new Error('invalid_download_size');
+          await writer.write(chunk.value);
+          const progress = entry.file_size ? Math.floor(received * 100 / entry.file_size) : 100;
+          if (progress - reported >= 5 || progress === 100) {
+            reported = progress;
+            onProgress(progress);
+          }
+        }
+        await writer.close();
+      } catch (error) {
+        await Promise.allSettled([reader.cancel(), writer.abort()]);
+        throw error;
+      } finally {
+        reader.releaseLock();
+        writer.releaseLock();
+      }
       if (file.size !== entry.file_size) throw new Error('incomplete_download');
     }
   } catch (error) {
     if (file.exists) file.delete();
     throw error;
   }
+  onOpen();
   await Sharing.shareAsync(file.uri);
 }
