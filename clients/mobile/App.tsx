@@ -5,6 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
+import * as Haptics from 'expo-haptics';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
 import type { File } from 'expo-file-system';
@@ -17,6 +18,7 @@ import { useIncomingFiles } from './incomingFiles';
 import { publishShareSession } from './shareSession';
 import { isPhoto, PhotoThumbnail, PhotoViewer } from './photos';
 import { TextComposer } from './TextComposer';
+import { CopyLatestButton, CopyMark } from './CopyControls';
 import { darkTheme, lightTheme, themePreference, themes, ThemeContext, type Theme } from './theme';
 
 const isIOS = Platform.OS === 'ios';
@@ -95,11 +97,14 @@ type SendSource = 'text' | 'media' | 'document';
 type FileAction = 'preview' | 'copy' | 'share';
 type FileFeedback = { id: string; state: 'download' | 'open' | 'error'; progress?: number; action: FileAction };
 
-const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, onPress }: {
+const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, photoVisible, online, reduceMotion, onPress }: {
   entry: Entry;
   session: Session | null;
   copied: boolean;
   transfer?: FileFeedback;
+  photoVisible: boolean;
+  online: boolean;
+  reduceMotion: boolean;
   onPress: (entry: Entry, action?: FileAction) => void;
 }) {
   const { colors: { accent, muted, success }, styles } = useContext(ThemeContext);
@@ -122,7 +127,8 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, onPr
           onPress={() => onPress(entry, 'preview')}
           style={({ pressed }) => pressed && styles.photoPressed}
         >
-          <PhotoThumbnail key={session.device_id} entry={entry} session={session} />
+          <PhotoThumbnail key={session.device_id} entry={entry} session={session}
+            visible={photoVisible} online={online} reduceMotion={reduceMotion} />
         </Pressable>
       )}
       <View style={styles.entryRow}>
@@ -140,16 +146,14 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, onPr
             {caption && <Text numberOfLines={1} style={[styles.meta, transfer?.state === 'error' && styles.errorText]}>{caption}</Text>}
           </View>
           {!file && (isIOS ? (
-            <View style={[styles.cardIcon, styles.copyChip]}>
-              {copied ? <Check size={22} color={success} /> : <Copy size={22} color={accent} />}
-            </View>
+            <CopyMark copied={copied} reduceMotion={reduceMotion} />
           ) : copied ? <Check size={19} color={success} /> : <Copy size={18} color={muted} />)}
         </Pressable>
         {file && (working ? <View style={styles.cardIcon}><ActivityIndicator size="small" color={accent} /></View> : (
           <>
-            {isIOS && <Pressable style={({ pressed }) => [styles.cardIcon, styles.copyChip, pressed && styles.entryPressed]} accessibilityRole="button"
+            {isIOS && <Pressable style={({ pressed }) => [styles.copyChip, pressed && styles.copyLatestPressed]} accessibilityRole="button"
               accessibilityLabel="Скопировать файл" onPress={() => onPress(entry, 'copy')}>
-              {copied ? <Check size={22} color={success} /> : <Copy size={22} color={accent} />}
+              <CopyMark copied={copied} reduceMotion={reduceMotion} />
             </Pressable>}
             <Pressable style={styles.cardIcon} accessibilityRole="button"
               accessibilityLabel="Поделиться файлом или сохранить" onPress={() => onPress(entry, 'share')}>
@@ -194,6 +198,11 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
   const [composerVisible, setComposerVisible] = useState(false);
   const [fileOptions, setFileOptions] = useState(false);
   const [copiedId, setCopiedId] = useState<string>();
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [visiblePreviews, setVisiblePreviews] = useState<Set<string>>(() => new Set());
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: { item: Entry }[] }) => {
+    setVisiblePreviews(new Set(viewableItems.flatMap(({ item }) => item.kind === 'file' && isPhoto(item) ? [item.id] : [])));
+  }).current;
   const [toast, setToast] = useState('');
   const [fileFeedback, setFileFeedback] = useState<FileFeedback>();
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -205,6 +214,19 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
   const scanHandled = useRef(false);
+
+  useEffect(() => {
+    if (!isIOS) return;
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((value) => {
+      if (active) setReduceMotion(value);
+    }).catch(() => {});
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
 
   useEffect(() => {
     sync.onUpdate = update;
@@ -270,11 +292,16 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
     AccessibilityInfo.announceForAccessibility(value);
   }
 
+  function showCopied(id: string, value: string) {
+    setCopiedId(id);
+    if (isIOS) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    showToast(value);
+  }
+
   const openEntry = useRef((entry: Entry, action: FileAction = 'preview') => {
     if (entry.kind === 'text') {
       void clipboard.copy(entry.text).then(() => {
-        setCopiedId(entry.id);
-        showToast('Скопировано');
+        showCopied(entry.id, 'Скопировано');
       }).catch(() => showToast('Не удалось скопировать'));
       return;
     }
@@ -300,8 +327,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
         await openAttachment(file, action);
       }
       if (action === 'copy') {
-        setCopiedId(entry.id);
-        showToast('Файл скопирован');
+        showCopied(entry.id, 'Файл скопирован');
       }
       setFileFeedback(undefined);
     }).catch(() => {
@@ -394,10 +420,14 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
 
   const latestText = isIOS ? sync.cache.entries.find((entry) => entry.kind === 'text' && entry.text.length > 0) : undefined;
   const latestCopied = !!latestText && latestText.id === copiedId;
-  const connected = sync.status === 'Синхронизировано' || sync.status === 'Устройство подключено';
-  const checking = busy || (!!sync.session && !sync.status);
-  const connectionLabel = connected ? 'Подключено' : checking ? 'Подключение…'
-    : sync.session ? 'Ожидает синхронизации' : 'Не подключено';
+  const connected = sync.connection === 'online';
+  const connectionLabel = busy ? 'Подключение…' : !sync.session ? 'Не подключено'
+    : ({
+      checking: 'Подключение…',
+      online: 'Подключено',
+      revoked: 'Подключение отозвано',
+      error: 'Ошибка синхронизации',
+    })[sync.connection];
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
@@ -433,6 +463,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
             data={sync.cache.entries}
             initialNumToRender={isIOS ? 6 : undefined}
             windowSize={isIOS ? 5 : undefined}
+            onViewableItemsChanged={isIOS ? onViewableItemsChanged : undefined}
             keyExtractor={(item) => item.id}
             ItemSeparatorComponent={isIOS ? () => <View style={styles.feedSeparator} /> : undefined}
             ListEmptyComponent={<Text style={styles.status}>История пока пуста</Text>}
@@ -449,6 +480,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
             ) : undefined}
             renderItem={({ item }) => (
               <FeedCard entry={item} session={sync.session} copied={copiedId === item.id}
+                photoVisible={visiblePreviews.has(item.id)} online={connected} reduceMotion={reduceMotion}
                 transfer={fileFeedback?.id === item.id ? fileFeedback : undefined} onPress={openEntry} />
             )}
           />
@@ -470,23 +502,8 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
             )}
             {isIOS ? (
               <View style={styles.primaryActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: !latestText }}
-                  accessibilityHint={latestText ? undefined : 'В ленте пока нет текста'}
-                  disabled={!latestText}
-                  onPress={() => { if (latestText) openEntry(latestText); }}
-                  style={({ pressed }) => [
-                    styles.copyLatest, !latestText && styles.copyLatestDisabled, pressed && styles.copyLatestPressed,
-                  ]}
-                >
-                  {latestCopied
-                    ? <Check size={24} color="#fff" />
-                    : <Copy size={23} color={latestText ? '#fff' : muted} />}
-                  <Text style={[styles.copyLatestLabel, !latestText && styles.copyLatestDisabledLabel]}>
-                    {latestCopied ? 'Скопировано' : 'Скопировать последнее'}
-                  </Text>
-                </Pressable>
+                <CopyLatestButton canCopy={!!latestText} copied={latestCopied} reduceMotion={reduceMotion}
+                  onPress={() => { if (latestText) openEntry(latestText); }} />
                 <Pressable accessibilityRole="button" accessibilityLabel="Добавить"
                   accessibilityState={{ expanded: fileOptions, disabled: fileBusy }}
                   disabled={fileBusy} onPress={() => setFileOptions(true)}

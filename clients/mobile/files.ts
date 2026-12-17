@@ -11,6 +11,12 @@ type Picked = { uri: string; name: string };
 const outbox = new Directory(Paths.document, 'personal-sync-outbox');
 const received = new Directory(Paths.cache, 'received');
 const fileClipboard = requireOptionalNativeModule<{ copyFile(uri: string): Promise<void> }>('AttachmentClipboard');
+type Download = {
+  controller: AbortController;
+  listeners: Set<(progress: number) => void>;
+  promise: Promise<File>;
+};
+const downloads = new Map<string, Download>();
 
 export async function chooseDocuments(): Promise<Picked[]> {
   const result = await DocumentPicker.getDocumentAsync({
@@ -81,55 +87,84 @@ export const localFiles = {
 };
 
 export function clearReceivedFiles() {
+  for (const download of downloads.values()) download.controller.abort();
+  downloads.clear();
   if (received.exists) received.delete();
 }
 
-export async function loadAttachment(
+export function loadAttachment(
   session: Session,
   entry: FileEntry,
+  onProgress?: (progress: number) => void,
+) {
+  const key = `${session.device_id}/${entry.id}`;
+  let download = downloads.get(key);
+  if (!download) {
+    const controller = new AbortController();
+    const listeners = new Set<(progress: number) => void>();
+    const promise = downloadAttachment(session, entry, controller.signal, (progress) => {
+      for (const report of listeners) report(progress);
+    }).finally(() => {
+      if (downloads.get(key)?.controller === controller) downloads.delete(key);
+    });
+    download = { controller, listeners, promise };
+    downloads.set(key, download);
+  }
+  if (onProgress) download.listeners.add(onProgress);
+  return download.promise;
+}
+
+async function downloadAttachment(
+  session: Session,
+  entry: FileEntry,
+  signal: AbortSignal,
   onProgress: (progress: number) => void,
 ) {
   const dir = new Directory(received, entry.id);
   dir.create({ idempotent: true, intermediates: true });
   const file = new File(dir, entry.file_name);
+  if (file.exists && file.size === entry.file_size) return file;
+  const temporary = new File(dir, `.${randomUUID()}.download`);
   try {
-    if (!file.exists || file.size !== entry.file_size) {
-      const response = await fetch(`${session.url}/v1/files/${entry.id}`, {
-        headers: { Authorization: `Bearer ${session.token}` },
-        redirect: 'error',
-      });
-      if (!response.ok || !response.body) throw new Error('download_failed');
-      if (file.exists) file.delete();
-      file.create();
-      let received = 0;
-      let reported = 0;
-      const reader = response.body.getReader();
-      const writer = file.writableStream().getWriter();
-      try {
-        while (true) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          received += chunk.value.byteLength;
-          if (received > entry.file_size) throw new Error('invalid_download_size');
-          await writer.write(chunk.value);
-          const progress = entry.file_size ? Math.floor(received * 100 / entry.file_size) : 100;
-          if (progress - reported >= 5 || progress === 100) {
-            reported = progress;
-            onProgress(progress);
-          }
+    const response = await fetch(`${session.url}/v1/files/${entry.id}`, {
+      headers: { Authorization: `Bearer ${session.token}` },
+      redirect: 'error',
+      signal,
+    });
+    if (!response.ok || !response.body) throw new Error('download_failed');
+    if (signal.aborted) throw new Error('download_cancelled');
+    temporary.create();
+    let bytes = 0;
+    let reported = 0;
+    const reader = response.body.getReader();
+    const writer = temporary.writableStream().getWriter();
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        bytes += chunk.value.byteLength;
+        if (bytes > entry.file_size) throw new Error('invalid_download_size');
+        await writer.write(chunk.value);
+        const progress = entry.file_size ? Math.floor(bytes * 100 / entry.file_size) : 100;
+        if (progress - reported >= 5 || progress === 100) {
+          reported = progress;
+          onProgress(progress);
         }
-        await writer.close();
-      } catch (error) {
-        await Promise.allSettled([reader.cancel(), writer.abort()]);
-        throw error;
-      } finally {
-        reader.releaseLock();
-        writer.releaseLock();
       }
-      if (file.size !== entry.file_size) throw new Error('incomplete_download');
+      await writer.close();
+    } catch (error) {
+      await Promise.allSettled([reader.cancel(), writer.abort()]);
+      throw error;
+    } finally {
+      reader.releaseLock();
+      writer.releaseLock();
     }
-  } catch (error) {
+    if (signal.aborted) throw new Error('download_cancelled');
+    if (temporary.size !== entry.file_size) throw new Error('incomplete_download');
     if (file.exists) file.delete();
+    temporary.move(file);
+  } catch (error) {
+    if (temporary.exists) temporary.delete();
     throw error;
   }
   return file;

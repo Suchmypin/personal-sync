@@ -1,42 +1,73 @@
-import { useContext, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import type { File } from 'expo-file-system';
-import { ChevronLeft, Images } from 'lucide-react-native';
+import { Images } from 'lucide-react-native';
 import type { FileEntry, Session } from '../../shared/sync';
-import { openAttachment } from './files';
+import { loadAttachment, openAttachment } from './files';
 import { ThemeContext } from './theme';
 
 export function isPhoto(entry: FileEntry) {
   return /\.(png|jpe?g|webp|gif|heic|heif|avif|bmp|tiff?)$/i.test(entry.file_name);
 }
 
-export function PhotoThumbnail({ entry, session }: { entry: FileEntry; session: Session }) {
+export function PhotoThumbnail({ entry, session, visible, online, reduceMotion }: {
+  entry: FileEntry; session: Session; visible: boolean; online: boolean; reduceMotion: boolean;
+}) {
   const { colors, styles } = useContext(ThemeContext);
   const [unavailable, setUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [ratio, setRatio] = useState(4 / 3);
+  const [uri, setUri] = useState<string>();
+
+  useEffect(() => {
+    if (!visible || uri) return;
+    let active = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    setUnavailable(false);
+    setLoading(true);
+    function load(canRetry: boolean) {
+      void loadAttachment(session, entry).then((file) => {
+        if (active) setUri(file.uri);
+      }).catch(() => {
+        if (!active) return;
+        if (canRetry) {
+          retry = setTimeout(() => load(false), 900);
+          return;
+        }
+        setUnavailable(true);
+        setLoading(false);
+      });
+    }
+    load(online);
+    return () => {
+      active = false;
+      clearTimeout(retry);
+    };
+  }, [entry, session, visible, online, uri]);
+
   return (
     <View style={[styles.photoThumbnail, !unavailable && { aspectRatio: ratio }]}>
       {unavailable ? <Images size={25} color={colors.muted} /> : (
         <>
-          <Image
-            source={{
-              uri: `${session.url}/v1/files/${entry.id}`,
-              headers: { Authorization: `Bearer ${session.token}` },
-              cacheKey: `${session.url}/${session.device_id}/${entry.id}`,
-            }}
-            style={StyleSheet.absoluteFill}
+          {uri && <Image
+            source={uri}
+            style={styles.thumbnailImage}
             contentFit="contain"
             autoplay={false}
+            transition={reduceMotion ? 0 : 140}
             onLoad={({ source: { width, height } }) => {
               if (width > 0 && height > 0) setRatio(Math.min(2.4, Math.max(0.9, width / height)));
               setLoading(false);
             }}
             onError={() => setUnavailable(true)}
-          />
-          {loading && <ActivityIndicator color={colors.accent} />}
+          />}
+          {visible && loading && (
+            <View style={[StyleSheet.absoluteFill, styles.photoMessage]} pointerEvents="none">
+              <ActivityIndicator color={colors.accent} />
+            </View>
+          )}
         </>
       )}
     </View>
@@ -64,11 +95,11 @@ export function PhotoViewer({ file, close, onFallbackError }: {
         <SafeAreaView style={styles.photoScreen}>
           <StatusBar barStyle="light-content" />
           <View style={styles.photoHeader}>
-            <Pressable accessibilityRole="button" onPress={() => setVisible(false)} style={styles.photoClose}>
-              <ChevronLeft size={23} color="#fff" />
-              <Text style={styles.photoTitle}>Назад</Text>
-            </Pressable>
             <Text numberOfLines={1} style={styles.photoName}>{file.name}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Закрыть просмотр"
+              onPress={() => setVisible(false)} style={styles.photoClose}>
+              <Text style={styles.photoTitle}>Готово</Text>
+            </Pressable>
           </View>
           <View style={styles.feed} onLayout={({ nativeEvent: { layout } }) => setSize({ width: layout.width, height: layout.height })}>
             {unavailable ? (

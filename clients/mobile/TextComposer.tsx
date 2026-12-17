@@ -1,5 +1,5 @@
-import { useContext, useState } from 'react';
-import { Button, KeyboardAvoidingView, Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { useContext, useEffect, useState } from 'react';
+import { AppState, Button, KeyboardAvoidingView, Modal, Pressable, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import { ThemeContext } from './theme';
@@ -24,25 +24,54 @@ export function TextComposer({ visible, close, send }: {
   const { colors, styles } = useContext(ThemeContext);
   const [text, setText] = useState('');
   const [feedback, setFeedback] = useState('');
-  const [sending, setSending] = useState(false);
+  const [operation, setOperation] = useState<'pasting' | 'sending'>();
+  const [hasClipboardText, setHasClipboardText] = useState(false);
   const oversize = exceedsTextLimit(text);
-  const canSend = !sending && !oversize && text.trim().length > 0;
+  const shouldPaste = text.length === 0 && hasClipboardText;
+  const canAct = !operation && (shouldPaste || (!oversize && text.trim().length > 0));
+
+  useEffect(() => {
+    if (!visible) return;
+    let active = true;
+    let check = 0;
+    setHasClipboardText(false);
+    function updateAvailability() {
+      const current = ++check;
+      void Clipboard.hasStringAsync().then((hasText) => {
+        if (active && current === check) setHasClipboardText(hasText);
+      }).catch(() => {
+        if (active && current === check) setHasClipboardText(false);
+      });
+    }
+    updateAvailability();
+    const clipboard = Clipboard.addClipboardListener(updateAvailability);
+    const app = AppState.addEventListener('change', (state) => {
+      if (state === 'active') updateAvailability();
+    });
+    return () => {
+      active = false;
+      clipboard.remove();
+      app.remove();
+    };
+  }, [visible]);
 
   async function paste() {
     setFeedback('');
+    setOperation('pasting');
     try {
       const pasted = await Clipboard.getStringAsync();
       if (pasted) setText((draft) => draft || pasted);
-      else setFeedback('В буфере нет текста');
+      else setFeedback('Не удалось вставить текст из буфера');
     } catch {
-      setFeedback('Не удалось прочитать буфер');
+      setFeedback('Не удалось вставить текст из буфера');
+    } finally {
+      setOperation(undefined);
     }
   }
 
   async function submit() {
-    if (!canSend) return;
     setFeedback('');
-    setSending(true);
+    setOperation('sending');
     try {
       await send(text);
       setText('');
@@ -50,21 +79,21 @@ export function TextComposer({ visible, close, send }: {
     } catch {
       setFeedback('Не удалось добавить текст в очередь. Можно повторить.');
     } finally {
-      setSending(false);
+      setOperation(undefined);
     }
   }
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen"
-      onRequestClose={() => { if (!sending) close(); }}>
+      onRequestClose={() => { if (!operation) close(); }}>
       <SafeAreaProvider>
         <SafeAreaView style={styles.screen}>
           <View style={styles.settingsHeader}>
             <Text accessibilityRole="header" style={styles.sheetHeading}>Новый текст</Text>
-            <Button title="Закрыть" color={colors.accent} onPress={close} disabled={sending} />
+            <Button title="Закрыть" color={colors.accent} onPress={close} disabled={!!operation} />
           </View>
           <KeyboardAvoidingView behavior="padding" style={styles.composerContent}>
-            <TextInput autoFocus multiline accessibilityLabel="Текст сообщения" editable={!sending}
+            <TextInput autoFocus multiline accessibilityLabel="Текст сообщения" editable={operation !== 'sending'}
               placeholder="Введите или вставьте текст" placeholderTextColor={colors.muted}
               value={text} style={[styles.input, styles.composerInput]} onChangeText={(value) => {
                 setText(value);
@@ -76,15 +105,10 @@ export function TextComposer({ visible, close, send }: {
               </Text>
             )}
             <View style={styles.composerActions}>
-              {!text && (
-                <Pressable accessibilityRole="button" style={[styles.button, styles.secondary]} onPress={() => void paste()}>
-                  <Text style={styles.secondaryText}>Вставить</Text>
-                </Pressable>
-              )}
-              <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canSend, busy: sending }}
-                disabled={!canSend} onPress={() => void submit()}
-                style={[styles.composerSend, !canSend && styles.disabled]}>
-                <Text style={styles.buttonText}>{sending ? 'Добавляем…' : 'Отправить'}</Text>
+              <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canAct, busy: !!operation }}
+                disabled={!canAct} onPress={() => void (shouldPaste ? paste() : submit())}
+                style={({ pressed }) => [styles.composerSend, !canAct && styles.disabled, pressed && styles.copyLatestPressed]}>
+                <Text style={styles.buttonText}>{operation === 'sending' ? 'Добавляем…' : shouldPaste ? 'Вставить' : 'Отправить'}</Text>
               </Pressable>
             </View>
           </KeyboardAvoidingView>

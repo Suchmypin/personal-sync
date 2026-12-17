@@ -76,6 +76,7 @@ function baseUrl(value: string) {
 export class Sync {
   session: Session | null = null;
   cache = empty();
+  connection: 'checking' | 'online' | 'error' | 'revoked' = 'checking';
   status = '';
   onUpdate = () => {};
   onHistoryReset = () => {};
@@ -150,6 +151,7 @@ export class Sync {
       await this.storage.saveSession(session);
       this.session = session;
       this.cache = empty();
+      this.connection = 'online';
       this.status = 'Устройство подключено';
       this.onUpdate();
     });
@@ -161,6 +163,7 @@ export class Sync {
       await this.storage.saveSession(null);
       this.session = null;
       this.cache = empty();
+      this.connection = 'checking';
       this.status = '';
       this.onUpdate();
     });
@@ -232,6 +235,7 @@ export class Sync {
       const session = this.session;
       if (!session) return;
       const previousStatus = this.status;
+      const previousConnection = this.connection;
       try {
         for (const pending of this.cache.pending) {
           if (pending.error) continue;
@@ -268,11 +272,13 @@ export class Sync {
           more = page.has_more;
         }
         if (this.latest) this.onIncoming(this.latest);
+        this.connection = 'online';
         this.status = 'Синхронизировано';
       } catch (error) {
+        this.connection = error instanceof HttpError && error.status === 401 ? 'revoked' : 'error';
         this.status = message(error);
       }
-      if (this.status !== previousStatus) this.onUpdate();
+      if (this.status !== previousStatus || this.connection !== previousConnection) this.onUpdate();
     }).finally(() => {
       this.refreshQueued = false;
       if (this.refreshAgain) {
