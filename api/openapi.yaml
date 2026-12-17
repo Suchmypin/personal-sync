@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: Личное хранилище
-  version: 0.1.0
+  version: 0.2.0
 servers:
   - url: /
     description: Корень сервера, указанного при подключении устройства
@@ -112,6 +112,12 @@ paths:
             minimum: 1
             maximum: 100
             default: 100
+        - in: query
+          name: include_files
+          description: Включает записи о файлах. По умолчанию выдаются только текстовые записи для совместимости со старыми клиентами.
+          schema:
+            type: boolean
+            default: false
       responses:
         '200':
           description: Страница событий в порядке возрастания курсора
@@ -153,6 +159,68 @@ paths:
                 data: {}
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/files/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    put:
+      operationId: uploadFile
+      summary: Отправить оригинал файла в общую ленту
+      parameters:
+        - in: header
+          name: X-File-Name
+          required: true
+          description: Исходное имя файла в UTF-8 с процентным кодированием, без компонентов пути
+          schema:
+            type: string
+            maxLength: 765
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+              description: До 64 МиБ. Пустой файл допустим.
+      responses:
+        '201':
+          $ref: '#/components/responses/FileEntry'
+        '200':
+          $ref: '#/components/responses/FileEntry'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/EntryConflict'
+        '413':
+          description: Файл превышает 64 МиБ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      operationId: downloadFile
+      summary: Скачать оригинал файла
+      responses:
+        '200':
+          description: Тело файла. Имя передаётся в Content-Disposition.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Файл не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     deviceToken:
@@ -165,6 +233,18 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/TextEntry'
+    FileEntry:
+      description: Метаданные сохранённого файла. Повтор возвращает ту же запись, если совпадают устройство, имя и содержимое.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/FileMetadata'
+    EntryConflict:
+      description: Идентификатор уже использован для другой записи
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     BadRequest:
       description: Запрос не соответствует контракту
       content:
@@ -220,7 +300,32 @@ components:
         type:
           const: entry.created
         entry:
-          $ref: '#/components/schemas/TextEntry'
+          oneOf:
+            - $ref: '#/components/schemas/TextEntry'
+            - allOf:
+                - $ref: '#/components/schemas/FileMetadata'
+                - type: object
+                  required: [kind]
+                  properties:
+                    kind:
+                      const: file
+    FileMetadata:
+      type: object
+      required: [id, source_device_id, created_at, file_name, file_size]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        source_device_id:
+          $ref: '#/components/schemas/Uuid'
+        created_at:
+          type: string
+          format: date-time
+        file_name:
+          type: string
+        file_size:
+          type: integer
+          minimum: 0
+          maximum: 67108864
     Error:
       type: object
       required: [code]

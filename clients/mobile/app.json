@@ -4,11 +4,12 @@
     "slug": "personal-sync",
     "scheme": "personal-sync",
     "platforms": ["android", "ios"],
-    "version": "0.1.2",
-    "ios": { "bundleIdentifier": "app.personalsync.mobile", "buildNumber": "3" },
+    "version": "0.1.3",
+    "ios": { "bundleIdentifier": "app.personalsync.mobile", "buildNumber": "4" },
     "android": { "package": "app.personalsync.mobile" },
     "plugins": [
       "expo-secure-store",
+      "./plugins/withIosFileShare.cjs",
       ["expo-camera", {
         "cameraPermission": "Personal Sync использует камеру для сканирования QR-кода подключения.",
         "microphonePermission": false,

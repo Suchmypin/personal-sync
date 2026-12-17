@@ -57,6 +57,10 @@ jobs:
           binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
           version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")
           xcrun lipo -archs "$app/$binary" | grep -qw arm64
+          extension="$app/PlugIns/PersonalSyncShare.appex"
+          test -s "$extension/Info.plist"
+          extension_binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$extension/Info.plist")
+          xcrun lipo -archs "$extension/$extension_binary" | grep -qw arm64
           mkdir -p "$RUNNER_TEMP/personal-sync-ipa/Payload"
           ditto "$app" "$RUNNER_TEMP/personal-sync-ipa/Payload/$(basename "$app")"
           cd "$RUNNER_TEMP/personal-sync-ipa"
