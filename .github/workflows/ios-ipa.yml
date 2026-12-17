@@ -76,7 +76,7 @@ jobs:
           codesign --force --sign - --generate-entitlement-der \
             --entitlements "${host_entitlements[0]}" "$app"
           for bundle in "$app" "$extension"; do
-            codesign -d --entitlements - "$bundle" > "$RUNNER_TEMP/personal-sync-entitlements.plist"
+            codesign -d --xml --entitlements - "$bundle" > "$RUNNER_TEMP/personal-sync-entitlements.plist"
             /usr/libexec/PlistBuddy -c 'Print com.apple.security.application-groups:0' \
               "$RUNNER_TEMP/personal-sync-entitlements.plist" | grep -Fx group.app.personalsync.shared
           done
