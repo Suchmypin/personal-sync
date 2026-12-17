@@ -7,10 +7,10 @@ import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
-import { Check, ClipboardPaste, Copy, Download, FileText, Images, Paperclip, Settings } from 'lucide-react-native';
+import { Check, ClipboardPlus, Copy, FileText, Images, Paperclip, Settings, Share } from 'lucide-react-native';
 import { formatSize, makeStorage, message, Sync, type Entry, type FileEntry, type Session } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
-import { chooseDocuments, choosePhotos, localFiles, reserveFiles, saveAttachment } from './files';
+import { chooseDocuments, choosePhotos, loadAttachment, localFiles, openAttachment, reserveFiles } from './files';
 import { useIncomingFiles } from './incomingFiles';
 import { publishShareSession } from './shareSession';
 
@@ -78,40 +78,53 @@ function AttachmentPreview({ entry, session }: { entry: FileEntry; session: Sess
   );
 }
 
-type FileFeedback = { id: string; state: 'download' | 'open' | 'error'; progress?: number };
+type FileAction = 'preview' | 'copy' | 'share';
+type FileFeedback = { id: string; state: 'download' | 'open' | 'error'; progress?: number; action: FileAction };
 
 const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, onPress }: {
   entry: Entry;
   session: Session | null;
   copied: boolean;
   transfer?: FileFeedback;
-  onPress: (entry: Entry) => void;
+  onPress: (entry: Entry, action?: FileAction) => void;
 }) {
   const file = entry.kind === 'file';
   const working = transfer?.state === 'download' || transfer?.state === 'open';
-  const caption = transfer?.state === 'download' ? `Скачиваем…${transfer.progress ? ` ${transfer.progress}%` : ''}`
-    : transfer?.state === 'open' ? 'Готово к сохранению'
-    : transfer?.state === 'error' ? 'Сбой загрузки · Повторить'
+  const caption = transfer?.state === 'download' ? `Загрузка…${transfer.progress ? ` ${transfer.progress}%` : ''}`
+    : transfer?.state === 'open' ? 'Файл готов'
+    : transfer?.state === 'error' ? 'Сбой · Повторить'
     : file ? formatSize(entry.file_size) : undefined;
   const text = file ? entry.file_name : entry.text;
   return (
-    <Pressable
-      style={({ pressed }) => [styles.entry, pressed && styles.entryPressed]}
-      onPress={() => onPress(entry)}
-      disabled={working}
-      accessibilityRole="button"
-      accessibilityLabel={text}
-      accessibilityState={{ busy: working, disabled: working }}
-      accessibilityHint={file ? 'Скачивает файл и открывает меню сохранения' : 'Копирует текст'}>
-      {file && <AttachmentPreview entry={entry} session={session} />}
-      <View style={styles.entryBody}>
-        <Text style={styles.text} numberOfLines={file ? 2 : 5}>{text}</Text>
-        {caption && <Text numberOfLines={1} style={[styles.meta, transfer?.state === 'error' && styles.errorText]}>{caption}</Text>}
-      </View>
-      {working ? <ActivityIndicator size="small" color={accent} />
-        : file ? <Download size={19} color={muted} />
-        : copied ? <Check size={19} color="#258159" /> : <Copy size={18} color={muted} />}
-    </Pressable>
+    <View style={styles.entry}>
+      <Pressable
+        style={({ pressed }) => [styles.entryHit, pressed && styles.entryPressed]}
+        onPress={() => onPress(entry, transfer?.state === 'error' ? transfer.action : 'preview')}
+        disabled={working}
+        accessibilityRole="button"
+        accessibilityLabel={text}
+        accessibilityState={{ busy: working, disabled: working }}
+        accessibilityHint={file ? 'Открывает предпросмотр файла' : 'Копирует текст'}>
+        {file && <AttachmentPreview entry={entry} session={session} />}
+        <View style={styles.entryBody}>
+          <Text style={styles.text} numberOfLines={file ? 2 : 5}>{text}</Text>
+          {caption && <Text numberOfLines={1} style={[styles.meta, transfer?.state === 'error' && styles.errorText]}>{caption}</Text>}
+        </View>
+        {!file && (copied ? <Check size={19} color="#258159" /> : <Copy size={18} color={muted} />)}
+      </Pressable>
+      {file && (working ? <View style={styles.cardIcon}><ActivityIndicator size="small" color={accent} /></View> : (
+        <>
+          {Platform.OS === 'ios' && <Pressable style={styles.cardIcon} accessibilityRole="button"
+            accessibilityLabel="Скопировать файл" onPress={() => onPress(entry, 'copy')}>
+            {copied ? <Check size={19} color="#258159" /> : <Copy size={19} color={muted} />}
+          </Pressable>}
+          <Pressable style={styles.cardIcon} accessibilityRole="button"
+            accessibilityLabel="Поделиться файлом или сохранить" onPress={() => onPress(entry, 'share')}>
+            <Share size={19} color={muted} />
+          </Pressable>
+        </>
+      ))}
+    </View>
   );
 });
 
@@ -201,7 +214,7 @@ function Screen() {
     AccessibilityInfo.announceForAccessibility(value);
   }
 
-  const openEntry = useRef((entry: Entry) => {
+  const openEntry = useRef((entry: Entry, action: FileAction = 'preview') => {
     if (entry.kind === 'text') {
       void clipboard.copy(entry.text).then(() => {
         setCopiedId(entry.id);
@@ -209,15 +222,25 @@ function Screen() {
       }).catch(() => showToast('Не удалось скопировать'));
       return;
     }
-    if (!sync.session || downloading.current) return;
+    if (!sync.session) return;
+    if (downloading.current) {
+      showToast('Дождись завершения загрузки');
+      return;
+    }
     downloading.current = true;
-    setFileFeedback({ id: entry.id, state: 'download' });
-    void saveAttachment(
+    setFileFeedback({ id: entry.id, state: 'download', action });
+    void loadAttachment(
       sync.session, entry,
-      (progress) => setFileFeedback({ id: entry.id, state: 'download', progress }),
-      () => setFileFeedback({ id: entry.id, state: 'open' }),
-    ).then(() => setFileFeedback(undefined))
-      .catch(() => setFileFeedback({ id: entry.id, state: 'error' }))
+      (progress) => setFileFeedback({ id: entry.id, state: 'download', progress, action }),
+    ).then(async (file) => {
+      setFileFeedback({ id: entry.id, state: 'open', action });
+      await openAttachment(file, action);
+      if (action === 'copy') {
+        setCopiedId(entry.id);
+        showToast('Файл скопирован');
+      }
+      setFileFeedback(undefined);
+    }).catch(() => setFileFeedback({ id: entry.id, state: 'error', action }))
       .finally(() => { downloading.current = false; });
   }).current;
 
@@ -295,7 +318,8 @@ function Screen() {
     : sync.session ? 'Ожидает синхронизации' : 'Не подключено';
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView edges={['left', 'right']} style={styles.screen}>
+      <SafeAreaView edges={['top']} style={styles.headerPanel}>
       <View style={styles.header}>
         <View>
           <Text style={styles.heading}>LocalSync</Text>
@@ -313,6 +337,7 @@ function Screen() {
           </Pressable>
         )}
       </View>
+      </SafeAreaView>
       {sync.session ? (
         <>
           {sharedFiles.length > 0 && (
@@ -341,7 +366,7 @@ function Screen() {
                 transfer={fileFeedback?.id === item.id ? fileFeedback : undefined} onPress={openEntry} />
             )}
           />
-          <View style={styles.dock}>
+          <SafeAreaView edges={['bottom']} style={styles.dock}>
             {!!(toast || feedback) && (
               <View pointerEvents="none" style={styles.notice} accessibilityLiveRegion="polite">
                 <Text style={styles.noticeText}>{toast || feedback}</Text>
@@ -359,27 +384,13 @@ function Screen() {
             )}
             <View style={styles.primaryActions}>
               <View style={styles.pasteGroup}>
-                {Platform.OS === 'ios' && Clipboard.isPasteButtonAvailable ? (
-                  <Clipboard.ClipboardPasteButton
-                    acceptedContentTypes={['plain-text']}
-                    displayMode="iconAndLabel"
-                    backgroundColor={accent}
-                    foregroundColor="#ffffff"
-                    cornerStyle="medium"
-                    style={styles.paste}
-                    onPress={(result) => {
-                      if ('text' in result && result.text) action(() => sync.send(result.text));
-                    }}
-                  />
-                ) : (
-                  <Pressable style={styles.pasteFallback} accessibilityRole="button" onPress={() => action(async () => {
-                    const text = await Clipboard.getStringAsync();
-                    if (text) await sync.send(text);
-                    else setFeedback('Буфер пуст');
-                  })}>
-                    <ClipboardPaste size={20} color="#fff" /><Text style={styles.buttonText}>Вставить</Text>
-                  </Pressable>
-                )}
+                <Pressable style={styles.pasteFallback} accessibilityRole="button" onPress={() => action(async () => {
+                  const text = await Clipboard.getStringAsync();
+                  if (text) await sync.send(text);
+                  else showToast('В буфере нет текста');
+                })}>
+                  <ClipboardPlus size={20} color="#fff" /><Text style={styles.buttonText}>Вставить</Text>
+                </Pressable>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Прикрепить файл"
                 accessibilityState={{ expanded: fileOptions, disabled: fileBusy }}
@@ -389,7 +400,7 @@ function Screen() {
                 <Text style={styles.secondaryText}>{fileBusy ? 'Выбор…' : 'Файл'}</Text>
               </Pressable>
             </View>
-          </View>
+          </SafeAreaView>
           <Modal visible={sheet !== null} animationType="slide" presentationStyle="pageSheet"
             allowSwipeDismissal onRequestClose={() => setSheet(null)}>
             <SafeAreaView style={styles.settingsSheet}>
@@ -472,25 +483,28 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, paddingHorizontal: 16, backgroundColor: '#f1f4f9' },
-  heading: { fontSize: 33, fontWeight: '700', letterSpacing: -1.3, color: '#15263b' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fff', padding: 18, borderRadius: 20, marginTop: 6, marginBottom: 14 },
+  screen: { flex: 1, backgroundColor: '#f1f4f9' },
+  heading: { fontSize: 26, fontWeight: '700', letterSpacing: -.7, color: '#15263b' },
+  headerPanel: { backgroundColor: '#fff', borderBottomLeftRadius: 22, borderBottomRightRadius: 22, marginBottom: 10 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, paddingHorizontal: 16 },
   connection: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4 },
   connectionText: { color: muted, fontSize: 13 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#9a6621' },
   dotConnected: { backgroundColor: '#258159' },
   settingsButton: { width: 46, height: 46, borderRadius: 15, backgroundColor: '#edf2fa', alignItems: 'center', justifyContent: 'center' },
   feed: { flex: 1 },
-  feedContent: { paddingBottom: 6 },
+  feedContent: { paddingBottom: 6, paddingHorizontal: 14 },
   status: { color: '#47576e', marginBottom: 12 },
-  actions: { gap: 8, marginBottom: 14 },
+  actions: { gap: 8, marginBottom: 14, marginHorizontal: 14 },
   input: { borderWidth: 1, borderColor: '#bbc8da', backgroundColor: '#fff', borderRadius: 9, padding: 12, color: '#15263b' },
   button: { minHeight: 44, backgroundColor: '#174ea6', borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   buttonText: { color: '#fff', fontWeight: '600' },
   secondary: { backgroundColor: '#e5ebf5' },
   secondaryText: { color: '#173960', fontWeight: '600' },
   disabled: { opacity: 0.45 },
-  entry: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, minHeight: 60, backgroundColor: '#fff', borderRadius: 15, marginBottom: 9 },
+  entry: { flexDirection: 'row', alignItems: 'center', paddingRight: 4, backgroundColor: '#fff', borderRadius: 15, marginBottom: 8, overflow: 'hidden' },
+  entryHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, minHeight: 52 },
+  cardIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   entryPressed: { backgroundColor: '#e5ebf5' },
   entryBody: { flex: 1 },
   thumbnail: { width: 62, height: 62, borderRadius: 10, overflow: 'hidden', backgroundColor: '#edf2fa', alignItems: 'center', justifyContent: 'center' },
@@ -499,15 +513,14 @@ const styles = StyleSheet.create({
   text: { color: '#15263b', fontSize: 16 },
   error: { color: '#982b2b', marginBottom: 8 },
   errorText: { color: '#982b2b' },
-  paste: { width: '100%', height: 50 },
   scanner: { flex: 1, gap: 8 },
   camera: { flex: 1, maxHeight: 420, backgroundColor: '#15263b' },
   primaryActions: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
-  dock: { paddingTop: 9, paddingBottom: 8 },
+  dock: { paddingTop: 10, paddingBottom: 8, paddingHorizontal: 14, backgroundColor: '#fff', borderTopLeftRadius: 22, borderTopRightRadius: 22, borderColor: '#e5ebf5', borderTopWidth: StyleSheet.hairlineWidth },
   pasteFallback: { minHeight: 50, backgroundColor: accent, borderRadius: 12, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
-  attach: { minWidth: 88, minHeight: 50, paddingHorizontal: 11, backgroundColor: '#fff', borderRadius: 12, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
+  attach: { minWidth: 88, minHeight: 50, paddingHorizontal: 11, backgroundColor: '#edf2fa', borderRadius: 12, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
   attachSelected: { backgroundColor: '#dce8f9' },
-  fileOption: { flex: 1, minHeight: 46, backgroundColor: '#fff', borderRadius: 12, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
+  fileOption: { flex: 1, minHeight: 46, backgroundColor: '#edf2fa', borderRadius: 12, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
   pasteGroup: { flex: 1 },
   attachmentOptions: { flexDirection: 'row', gap: 8, marginBottom: 12 },
   notice: { position: 'absolute', bottom: '100%', alignSelf: 'center', zIndex: 2, maxWidth: '96%', borderRadius: 14, paddingVertical: 9, paddingHorizontal: 15, backgroundColor: '#22354f' },

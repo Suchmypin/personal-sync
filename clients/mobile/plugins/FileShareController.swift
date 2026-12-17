@@ -83,11 +83,13 @@ final class FileShareController: UIViewController {
     private let network = URLSession(configuration: .ephemeral, delegate: BlockRedirects(), delegateQueue: nil)
     private var items: [SharedItem] = []
     private var progress: Task<Void, Never>?
+    private var didPrepare = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        preferredContentSize = CGSize(width: 380, height: 480)
         view.backgroundColor = .systemGroupedBackground
-        titleLabel.text = "Personal Sync"
+        titleLabel.text = "LocalSync"
         titleLabel.font = .preferredFont(forTextStyle: .title2)
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.numberOfLines = 0
@@ -155,11 +157,20 @@ final class FileShareController: UIViewController {
             footer.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20),
             footer.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
         ])
-        let connected = Connection.load() != nil
         send.isEnabled = false
-        status.text = connected ? "Подготавливаем вложения…" :
-            "Открой Personal Sync один раз и проверь подключение. Затем повтори отправку."
-        guard connected else { return }
+        status.text = "Подготавливаем вложения…"
+        activity.startAnimating()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !didPrepare else { return }
+        didPrepare = true
+        guard Connection.load() != nil else {
+            activity.stopAnimating()
+            status.text = "Открой LocalSync и проверь подключение. Затем повтори отправку."
+            return
+        }
         prepare()
     }
 
@@ -275,7 +286,7 @@ final class FileShareController: UIViewController {
             do {
                 guard let target = Connection.load() else {
                     send.isHidden = true
-                    throw ShareFailure("Открой Personal Sync и проверь подключение.")
+                    throw ShareFailure("Открой LocalSync и проверь подключение.")
                 }
                 while let item = items.first {
                     try Task.checkCancellation()
@@ -431,7 +442,7 @@ final class FileShareController: UIViewController {
         case 200, 201: return
         case 401:
             send.isHidden = true
-            throw ShareFailure("Подключение отозвано. Подключись заново в Personal Sync.")
+            throw ShareFailure("Подключение отозвано. Подключись заново в LocalSync.")
         case 413: throw ShareFailure("Файл превышает 64 МиБ.")
         default: throw ShareFailure("Сервер не подтвердил загрузку. Можно повторить.")
         }

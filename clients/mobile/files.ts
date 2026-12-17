@@ -4,10 +4,12 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import { fetch } from 'expo/fetch';
+import { requireOptionalNativeModule } from 'expo';
 import { MAX_FILE_BYTES, type FileEntry, type PendingFile, type Session } from '../../shared/sync';
 
 type Picked = { uri: string; name: string };
 const outbox = new Directory(Paths.document, 'personal-sync-outbox');
+const fileClipboard = requireOptionalNativeModule<{ copyFile(uri: string): Promise<void> }>('AttachmentClipboard');
 
 export async function chooseDocuments(): Promise<Picked[]> {
   const result = await DocumentPicker.getDocumentAsync({
@@ -77,11 +79,10 @@ export const localFiles = {
   },
 };
 
-export async function saveAttachment(
+export async function loadAttachment(
   session: Session,
   entry: FileEntry,
   onProgress: (progress: number) => void,
-  onOpen: () => void,
 ) {
   const dir = new Directory(Paths.cache, 'received', entry.id);
   dir.create({ idempotent: true, intermediates: true });
@@ -126,6 +127,18 @@ export async function saveAttachment(
     if (file.exists) file.delete();
     throw error;
   }
-  onOpen();
+  return file;
+}
+
+export async function openAttachment(file: File, action: 'preview' | 'copy' | 'share') {
+  if (action === 'copy') {
+    if (!fileClipboard) throw new Error('file_clipboard_unavailable');
+    await fileClipboard.copyFile(file.uri);
+    return;
+  }
+  if (action === 'preview' && await file.canPreview()) {
+    await file.preview();
+    return;
+  }
   await Sharing.shareAsync(file.uri);
 }

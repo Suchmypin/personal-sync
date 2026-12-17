@@ -1,16 +1,16 @@
 {
   "expo": {
-    "name": "Personal Sync",
+    "name": "LocalSync",
     "slug": "personal-sync",
     "scheme": "personal-sync",
     "platforms": [
       "android",
       "ios"
     ],
-    "version": "0.1.7",
+    "version": "0.1.8",
     "ios": {
       "bundleIdentifier": "app.personalsync.mobile",
-      "buildNumber": "8"
+      "buildNumber": "9"
     },
     "android": {
       "package": "app.personalsync.mobile"
@@ -21,7 +21,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Personal Sync использует камеру для сканирования QR-кода подключения.",
+          "cameraPermission": "LocalSync использует камеру для сканирования QR-кода подключения.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
@@ -29,7 +29,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Personal Sync выбирает фото и видео для отправки в хранилище.",
+          "photosPermission": "LocalSync выбирает фото и видео для отправки в хранилище.",
           "cameraPermission": false,
           "microphonePermission": false
         }

@@ -18,7 +18,7 @@ module.exports = function withIosFileShare(config) {
   const settings = config.ios?.infoPlist ?? {};
   const lan = process.env.EXPO_PUBLIC_PERSONAL_SYNC_LAN_HOST;
   const xml = {
-    CFBundleDisplayName: 'Personal Sync',
+    CFBundleDisplayName: 'LocalSync',
     CFBundleDevelopmentRegion: '$(DEVELOPMENT_LANGUAGE)',
     CFBundleExecutable: '$(EXECUTABLE_NAME)',
     CFBundleIdentifier: '$(PRODUCT_BUNDLE_IDENTIFIER)',
