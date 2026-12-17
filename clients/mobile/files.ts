@@ -9,6 +9,7 @@ import { MAX_FILE_BYTES, type FileEntry, type PendingFile, type Session } from '
 
 type Picked = { uri: string; name: string };
 const outbox = new Directory(Paths.document, 'personal-sync-outbox');
+const received = new Directory(Paths.cache, 'received');
 const fileClipboard = requireOptionalNativeModule<{ copyFile(uri: string): Promise<void> }>('AttachmentClipboard');
 
 export async function chooseDocuments(): Promise<Picked[]> {
@@ -79,12 +80,16 @@ export const localFiles = {
   },
 };
 
+export function clearReceivedFiles() {
+  if (received.exists) received.delete();
+}
+
 export async function loadAttachment(
   session: Session,
   entry: FileEntry,
   onProgress: (progress: number) => void,
 ) {
-  const dir = new Directory(Paths.cache, 'received', entry.id);
+  const dir = new Directory(received, entry.id);
   dir.create({ idempotent: true, intermediates: true });
   const file = new File(dir, entry.file_name);
   try {

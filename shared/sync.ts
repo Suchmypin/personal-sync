@@ -78,6 +78,7 @@ export class Sync {
   cache = empty();
   status = '';
   onUpdate = () => {};
+  onHistoryReset = () => {};
   onIncoming = (entry: TextEntry) => { void entry; };
   private queue: Promise<unknown> = Promise.resolve();
   private streaming?: AbortController;
@@ -257,6 +258,7 @@ export class Sync {
           const page = await this.request<Page>(`/v1/changes?include_files=true&after=${this.cache.cursor}`, session);
           if (page.history_revision !== undefined && page.history_revision !== (this.cache.historyRevision ?? '0')) {
             await this.save({ ...this.cache, historyRevision: page.history_revision, entries: [], cursor: '0' });
+            this.onHistoryReset();
             continue;
           }
           if (page.events.length) {

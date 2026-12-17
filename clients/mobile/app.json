@@ -10,7 +10,7 @@
     "version": "0.1.11",
     "ios": {
       "bundleIdentifier": "app.personalsync.mobile",
-      "buildNumber": "12",
+      "buildNumber": "13",
       "userInterfaceStyle": "automatic"
     },
     "android": {

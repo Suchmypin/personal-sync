@@ -8,10 +8,11 @@ import * as SQLite from 'expo-sqlite';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
 import type { File } from 'expo-file-system';
+import { Image as CachedImage } from 'expo-image';
 import { Check, ClipboardPaste, ClipboardPlus, Copy, Download, FileText, FolderOpen, Images, LogOut, Paperclip, Settings } from 'lucide-react-native';
 import { formatSize, makeStorage, message, Sync, type Entry, type FileEntry, type Session } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
-import { chooseDocuments, choosePhotos, loadAttachment, localFiles, openAttachment, reserveFiles } from './files';
+import { chooseDocuments, choosePhotos, clearReceivedFiles, loadAttachment, localFiles, openAttachment, reserveFiles } from './files';
 import { useIncomingFiles } from './incomingFiles';
 import { publishShareSession } from './shareSession';
 import { isPhoto, PhotoThumbnail, PhotoViewer } from './photos';
@@ -190,6 +191,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
   const [fileFeedback, setFileFeedback] = useState<FileFeedback>();
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const downloading = useRef(false);
+  const historyVersion = useRef(0);
   const choosingFile = useRef(false);
   const [manualPairing, setManualPairing] = useState(false);
   const { files: sharedFiles, clear: clearSharedFiles } = useIncomingFiles();
@@ -199,6 +201,17 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
 
   useEffect(() => {
     sync.onUpdate = update;
+    sync.onHistoryReset = () => {
+      historyVersion.current++;
+      setPhoto(undefined);
+      setFileFeedback(undefined);
+      try {
+        clearReceivedFiles();
+      } catch {
+        setFeedback('Не удалось очистить временные копии вложений.');
+      }
+      void CachedImage.clearDiskCache().catch(() => {});
+    };
     if (canAutoClipboard) {
       sync.onIncoming = (entry) => void clipboard.receive(entry)
         .catch(() => setFeedback('Не удалось записать полученный текст в буфер.'));
@@ -235,6 +248,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
       clearTimeout(toastTimer.current);
       sync.stop();
       sync.onUpdate = () => {};
+      sync.onHistoryReset = () => {};
       sync.onIncoming = () => {};
     };
   }, []);
@@ -263,11 +277,15 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
       return;
     }
     downloading.current = true;
+    const version = historyVersion.current;
     setFileFeedback({ id: entry.id, state: 'download', action });
     void loadAttachment(
       sync.session, entry,
-      (progress) => setFileFeedback({ id: entry.id, state: 'download', progress, action }),
+      (progress) => {
+        if (version === historyVersion.current) setFileFeedback({ id: entry.id, state: 'download', progress, action });
+      },
     ).then(async (file) => {
+      if (version !== historyVersion.current) return;
       setFileFeedback({ id: entry.id, state: 'open', action });
       if (isIOS && action === 'preview' && isPhoto(entry)) {
         setPhoto(file);
@@ -279,7 +297,9 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
         showToast('Файл скопирован');
       }
       setFileFeedback(undefined);
-    }).catch(() => setFileFeedback({ id: entry.id, state: 'error', action }))
+    }).catch(() => {
+      if (version === historyVersion.current) setFileFeedback({ id: entry.id, state: 'error', action });
+    })
       .finally(() => { downloading.current = false; });
   }).current;
 
