@@ -18,6 +18,11 @@ const clipboard = new ClipboardSync(
   (text) => invoke<void>('clipboard_write', { text }),
   (text) => sync.send(text),
   () => !!sync.session,
+  {
+    activeDevice: () => sync.session?.device_id ?? null,
+    lastApplied: async (device) => localStorage.getItem(`last-clipboard-${device}`),
+    markApplied: async (device, id) => localStorage.setItem(`last-clipboard-${device}`, id),
+  },
 );
 const clipboardPreference = 'personal-sync-auto-clipboard';
 
@@ -28,6 +33,7 @@ function App() {
   const [server, setServer] = useState('');
   const [code, setCode] = useState('');
   const [name, setName] = useState('Linux');
+  const [settings, setSettings] = useState(false);
   const [autoClipboard, setAutoClipboard] = useState(
     () => localStorage.getItem(clipboardPreference) === 'on',
   );
@@ -52,10 +58,11 @@ function App() {
 
   useEffect(() => {
     sync.onUpdate = update;
-    sync.onIncoming = ({ text }) => void clipboard.copy(text, true).catch(() => {});
+    sync.onIncoming = (entry) => void clipboard.receive(entry)
+      .catch(() => setFeedback('Не удалось записать полученный текст в буфер KDE.'));
     void sync.load().then(async () => {
-      sync.start();
       await clipboard.setEnabled(localStorage.getItem(clipboardPreference) === 'on');
+      sync.start();
     }).catch((error: unknown) => setFeedback(message(error)))
       .finally(() => setBusy(false));
     const unlisten = listen<string>('clipboard-action', ({ payload }) => {
@@ -93,23 +100,51 @@ function App() {
 
   return (
     <main>
-      <h1>Хранилище</h1>
+      <header className="top">
+        <h1>Хранилище</h1>
+        {sync.session && <button className="secondary" aria-expanded={settings}
+          onClick={() => setSettings(!settings)}>{settings ? 'Готово' : 'Настройки'}</button>}
+      </header>
       {sync.session ? (
         <>
-          <p role="status">{feedback || sync.status}{sync.cache.pending.length ? ` · В очереди: ${sync.cache.pending.length}` : ''}</p>
+          {(feedback || sync.cache.pending.length > 0 || (sync.status && sync.status !== 'Синхронизировано' && sync.status !== 'Устройство подключено'))
+            && <p role="status">{feedback || sync.status}{sync.cache.pending.length ? ` · В очереди: ${sync.cache.pending.length}` : ''}</p>}
+          {settings ? (
+            <section aria-label="Настройки" className="settings">
+              <label className="toggle">
+                <input type="checkbox" checked={autoClipboard} onChange={(event) => {
+                  const enabled = event.target.checked;
+                  localStorage.setItem(clipboardPreference, enabled ? 'on' : 'off');
+                  setAutoClipboard(enabled);
+                  run(async () => {
+                    await clipboard.setEnabled(enabled);
+                    if (enabled) sync.refresh();
+                  });
+                }} />
+                Автоматический буфер
+              </label>
+              <p>Передаёт текст в обе стороны, пока Personal Sync работает в трее.</p>
+              <div className="actions">
+                <button className="secondary" onClick={() => run(async () => {
+                  try {
+                    await invoke('enable_shortcuts');
+                    setFeedback('Горячие клавиши подключены');
+                  } catch {
+                    setFeedback('Не удалось подключить горячие клавиши. Команды доступны в трее.');
+                  }
+                })}>Горячие клавиши</button>
+                <button className="secondary" onClick={() => run(async () => {
+                  await sync.disconnect();
+                  clipboard.resetBaseline();
+                  setSettings(false);
+                })}>Выйти из подключения</button>
+              </div>
+            </section>
+          ) : <>
           <div className="actions">
             <button onClick={() => run(send)}>Отправить из буфера</button>
             <button className="secondary" disabled={!sync.latest} onClick={() => run(() => copy())}>Скопировать полученное</button>
           </div>
-          <label className="toggle">
-            <input type="checkbox" checked={autoClipboard} onChange={(event) => {
-              const enabled = event.target.checked;
-              localStorage.setItem(clipboardPreference, enabled ? 'on' : 'off');
-              setAutoClipboard(enabled);
-              run(() => clipboard.setEnabled(enabled));
-            }} />
-            Автоматический буфер
-          </label>
           {sync.cache.pending.filter((item) => item.error).map((item) => (
             <div className="actions" key={item.id}>
               <span className="error">{item.error}</span>
@@ -120,8 +155,10 @@ function App() {
             {sync.cache.entries.length === 0 && <p>История пока пуста</p>}
             {sync.cache.entries.map((entry) => (
               <article key={entry.id}>
-                <header>
-                  <span>{entry.source_device_id === sync.session?.device_id ? 'Отправлено' : 'Получено'}</span>
+                <div>
+                  <div className="entry-text">{entry.kind === 'file' ? entry.file_name : entry.text}</div>
+                  {entry.kind === 'file' && <small>{formatSize(entry.file_size)}</small>}
+                </div>
                   {entry.kind === 'file' ? (
                     <button className="secondary" onClick={() => run(async () => {
                       if (await invoke<boolean>('download_file', { id: entry.id, name: entry.file_name, size: entry.file_size })) {
@@ -129,26 +166,10 @@ function App() {
                       }
                     })}>Скачать</button>
                   ) : <button className="secondary" onClick={() => run(() => copy(entry.text))}>Скопировать</button>}
-                </header>
-                <div className="entry-text">{entry.kind === 'file' ? entry.file_name : entry.text}</div>
-                {entry.kind === 'file' && <small>{formatSize(entry.file_size)}</small>}
               </article>
             ))}
           </section>
-          <footer className="actions">
-            <button className="secondary" onClick={() => run(async () => {
-              try {
-                await invoke('enable_shortcuts');
-                setFeedback('Горячие клавиши подключены');
-              } catch {
-                setFeedback('Не удалось подключить горячие клавиши. Команды доступны в трее.');
-              }
-            })}>Настроить горячие клавиши</button>
-            <button className="secondary" onClick={() => run(async () => {
-              await sync.disconnect();
-              clipboard.resetBaseline();
-            })}>Выйти из подключения</button>
-          </footer>
+          </>}
         </>
       ) : (
         <form onSubmit={pair}>

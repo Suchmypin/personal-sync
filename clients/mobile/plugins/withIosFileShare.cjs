@@ -30,6 +30,8 @@ module.exports = function withIosFileShare(config) {
           NSExtensionActivationSupportsMovieWithMaxCount: 10,
           NSExtensionActivationSupportsFileWithMaxCount: 10,
           NSExtensionActivationSupportsAttachmentsWithMaxCount: 10,
+          NSExtensionActivationSupportsText: true,
+          NSExtensionActivationSupportsWebURLWithMaxCount: 1,
         },
       },
     },

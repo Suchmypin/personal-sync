@@ -51,6 +51,17 @@ private struct Attachment {
     let name: String
 }
 
+private enum SharedItem {
+    case file(Attachment)
+    case text(id: UUID, value: String)
+
+    func removeTemporaryFile() {
+        if case .file(let attachment) = self {
+            try? FileManager.default.removeItem(at: attachment.url)
+        }
+    }
+}
+
 private final class BlockRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
@@ -70,7 +81,7 @@ final class FileShareController: UIViewController {
     private let network = URLSession(configuration: .ephemeral, delegate: BlockRedirects(), delegateQueue: nil)
     private let lanHost = Bundle.main.object(forInfoDictionaryKey: "PersonalSyncLanHost") as? String
     private var connection: Connection?
-    private var attachments: [Attachment] = []
+    private var items: [SharedItem] = []
     private var progress: Task<Void, Never>?
 
     override func viewDidLoad() {
@@ -126,7 +137,7 @@ final class FileShareController: UIViewController {
         address.isHidden = connected
         code.isHidden = connected
         change.isHidden = !connected
-        status.text = connected ? "Файлы будут отправлены в твоё хранилище." :
+        status.text = connected ? "Отправить в твоё хранилище." :
             "При первом запуске введи адрес и новый код с панели сервера."
     }
 
@@ -138,7 +149,7 @@ final class FileShareController: UIViewController {
 
     @objc private func close() {
         progress?.cancel()
-        attachments.forEach { try? FileManager.default.removeItem(at: $0.url) }
+        items.forEach { $0.removeTemporaryFile() }
         extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
     }
 
@@ -155,13 +166,19 @@ final class FileShareController: UIViewController {
             do {
                 if connection == nil { try await connect() }
                 guard let target = connection else { throw ShareFailure("Нет подключения.") }
-                if attachments.isEmpty { try await loadAttachments() }
-                while let file = attachments.first {
+                if items.isEmpty { try await loadItems() }
+                while let item = items.first {
                     try Task.checkCancellation()
-                    status.text = "Отправляем \(file.name)…"
-                    try await upload(file, to: target)
-                    attachments.removeFirst()
-                    try? FileManager.default.removeItem(at: file.url)
+                    switch item {
+                    case .file(let file):
+                        status.text = "Отправляем \(file.name)…"
+                        try await upload(file, to: target)
+                    case .text(let id, let value):
+                        status.text = "Отправляем текст…"
+                        try await uploadText(id, value: value, to: target)
+                    }
+                    items.removeFirst()
+                    item.removeTemporaryFile()
                 }
                 status.text = "Отправлено"
                 extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
@@ -199,24 +216,59 @@ final class FileShareController: UIViewController {
         updateConnection()
     }
 
-    private func loadAttachments() async throws {
-        let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
-        let providers = items.flatMap { $0.attachments ?? [] }
+    private func loadItems() async throws {
+        let inputs = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
+        let providers = inputs.flatMap { $0.attachments ?? [] }
+        if providers.isEmpty {
+            let text = inputs.compactMap { $0.attributedContentText?.string }.joined(separator: "\n")
+            guard !text.isEmpty else { throw ShareFailure("Нет текста или файлов для отправки.") }
+            items = [.text(id: UUID(), value: text)]
+            return
+        }
         guard !providers.isEmpty, providers.count <= 10 else {
             throw ShareFailure("Выбери от одного до десяти файлов.")
         }
-        status.text = "Подготавливаем файлы…"
-        var ready: [Attachment] = []
+        status.text = "Подготавливаем отправку…"
+        var ready: [SharedItem] = []
         do {
             for provider in providers {
                 try Task.checkCancellation()
-                ready.append(try await copyAttachment(provider))
+                ready.append(try await readItem(provider))
             }
-            attachments = ready
+            items = ready
         } catch {
-            ready.forEach { try? FileManager.default.removeItem(at: $0.url) }
+            ready.forEach { $0.removeTemporaryFile() }
             throw error
         }
+    }
+
+    private func readItem(_ provider: NSItemProvider) async throws -> SharedItem {
+        let fileURL = UTType.fileURL.identifier
+        let realFile = provider.hasItemConformingToTypeIdentifier(fileURL) ||
+            provider.registeredTypeIdentifiers.contains { identifier in
+                guard let type = UTType(identifier) else { return false }
+                return type.conforms(to: .data) && !type.conforms(to: .text) && !type.conforms(to: .url)
+            }
+        if realFile { return .file(try await copyAttachment(provider)) }
+        let type = provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+            ? UTType.plainText.identifier : UTType.url.identifier
+        guard provider.hasItemConformingToTypeIdentifier(type) else {
+            return .file(try await copyAttachment(provider))
+        }
+        let text: String = try await withCheckedThrowingContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: type, options: nil) { item, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if let value = item as? String, !value.isEmpty {
+                    continuation.resume(returning: value)
+                } else if let url = item as? URL, !url.isFileURL {
+                    continuation.resume(returning: url.absoluteString)
+                } else {
+                    continuation.resume(throwing: ShareFailure("Не удалось получить текст."))
+                }
+            }
+        }
+        return .text(id: UUID(), value: text)
     }
 
     private func copyAttachment(_ provider: NSItemProvider) async throws -> Attachment {
@@ -271,6 +323,23 @@ final class FileShareController: UIViewController {
         let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.")
         request.setValue(file.name.addingPercentEncoding(withAllowedCharacters: safe), forHTTPHeaderField: "X-File-Name")
         let (_, response) = try await network.upload(for: request, fromFile: file.url)
+        try checkUpload(response)
+    }
+
+    private func uploadText(_ id: UUID, value: String, to target: Connection) async throws {
+        guard value.utf8.count <= 256 * 1024 else { throw ShareFailure("Текст превышает 256 КиБ.") }
+        var request = URLRequest(url: target.base.appendingPathComponent("v1/entries"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(target.token)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "id": id.uuidString, "kind": "text", "text": value,
+        ])
+        let (_, response) = try await network.data(for: request)
+        try checkUpload(response)
+    }
+
+    private func checkUpload(_ response: URLResponse) throws {
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200, 201: return
         case 401:

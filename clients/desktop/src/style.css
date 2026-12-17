@@ -7,6 +7,7 @@
 body { margin: 0; }
 main { padding: 22px; max-width: 760px; margin: auto; }
 h1 { margin: 0; font-size: 32px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 p { color: #47576e; }
 form { display: grid; gap: .75rem; }
 label { display: grid; gap: .35rem; }
@@ -17,7 +18,9 @@ button:disabled { opacity: .45; cursor: default; }
 button.secondary { background: #e5ebf5; color: #173960; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .toggle { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
-article { background: #fff; padding: 10px 12px; border-radius: 8px; margin: 8px 0; }
-article header { display: flex; align-items: center; justify-content: space-between; color: #47576e; font-size: .85rem; margin-bottom: 6px; }
+article { display: flex; align-items: start; justify-content: space-between; gap: 14px; background: #fff; padding: 10px 12px; border-radius: 8px; margin: 8px 0; }
+article > div { min-width: 0; }
+article button { flex-shrink: 0; font-size: .85rem; }
+.settings { margin-top: 20px; }
 .entry-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
 .error { color: #982b2b; }

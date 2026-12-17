@@ -81,7 +81,6 @@ export class Sync {
   private streaming?: AbortController;
   private refreshQueued = false;
   private refreshAgain = false;
-  private synchronized = false;
 
   constructor(
     private storage: Storage,
@@ -149,7 +148,6 @@ export class Sync {
       await this.storage.saveSession(session);
       this.session = session;
       this.cache = empty();
-      this.synchronized = false;
       this.status = 'Устройство подключено';
       this.onUpdate();
     });
@@ -161,7 +159,6 @@ export class Sync {
       await this.storage.saveSession(null);
       this.session = null;
       this.cache = empty();
-      this.synchronized = false;
       this.status = '';
       this.onUpdate();
     });
@@ -253,20 +250,16 @@ export class Sync {
           });
           if (!error && 'uri' in pending) this.localFiles?.release(pending);
         }
-        let incoming: TextEntry | undefined;
         let more = true;
         while (more) {
           const page = await this.request<Page>(`/v1/changes?include_files=true&after=${this.cache.cursor}`, session);
           if (page.events.length) {
             const entries = page.events.map((event) => event.entry).reverse();
             await this.save({ ...this.cache, cursor: page.next_cursor, entries: [...entries, ...this.cache.entries].slice(0, 200) });
-            incoming = entries.find((entry): entry is TextEntry =>
-              entry.kind === 'text' && entry.source_device_id !== session.device_id) ?? incoming;
           }
           more = page.has_more;
         }
-        if (incoming && this.synchronized) this.onIncoming(incoming);
-        this.synchronized = true;
+        if (this.latest) this.onIncoming(this.latest);
         this.status = 'Синхронизировано';
       } catch (error) {
         this.status = message(error);

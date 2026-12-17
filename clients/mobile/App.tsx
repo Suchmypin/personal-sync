@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { AppState, FlatList, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { AppState, FlatList, Modal, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as Crypto from 'expo-crypto';
@@ -38,6 +38,11 @@ const clipboard = new ClipboardSync(
   async (text) => { await Clipboard.setStringAsync(text); },
   (text) => sync.send(text),
   () => Platform.OS === 'android' && AppState.currentState === 'active' && !!sync.session,
+  {
+    activeDevice: () => AppState.currentState === 'active' ? sync.session?.device_id ?? null : null,
+    lastApplied: (device) => SecureStore.getItemAsync(`last-clipboard-${device}`),
+    markApplied: (device, id) => SecureStore.setItemAsync(`last-clipboard-${device}`, id),
+  },
 );
 const clipboardPreference = 'personal-sync-auto-clipboard';
 
@@ -65,6 +70,8 @@ function Screen() {
   const [feedback, setFeedback] = useState('');
   const [autoClipboard, setAutoClipboard] = useState(false);
   const [fileBusy, setFileBusy] = useState(false);
+  const [sheet, setSheet] = useState<'files' | 'settings' | null>(null);
+  const [manualPairing, setManualPairing] = useState(false);
   const { files: sharedFiles, clear: clearSharedFiles } = useIncomingFiles();
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
@@ -72,9 +79,8 @@ function Screen() {
 
   useEffect(() => {
     sync.onUpdate = update;
-    sync.onIncoming = ({ text }) => {
-      if (AppState.currentState === 'active') void clipboard.copy(text, true).catch(() => {});
-    };
+    sync.onIncoming = (entry) => void clipboard.receive(entry)
+      .catch(() => setFeedback('Не удалось записать полученный текст в буфер.'));
     void sync.load().then(async () => {
       const enabled = await SecureStore.getItemAsync(clipboardPreference) === 'on';
       setAutoClipboard(enabled);
@@ -85,6 +91,7 @@ function Screen() {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         sync.start();
+        sync.refresh();
         void clipboard.check().catch(() => {});
       } else {
         clipboard.resetBaseline();
@@ -115,6 +122,7 @@ function Screen() {
   function choose(picker: typeof chooseDocuments, afterQueued?: () => void) {
     if (fileBusy) return;
     setFileBusy(true);
+    setSheet(null);
     action(async () => {
       try {
         const files = await picker();
@@ -163,6 +171,7 @@ function Screen() {
       }
       setServer(payload.url);
       setCode(payload.code);
+      setManualPairing(true);
       setFeedback('Адрес и код заполнены. Нажми «Подключить».');
     } catch {
       setFeedback('Этот QR-код не подходит. Открой панель Personal Sync и выпусти новый.');
@@ -171,14 +180,17 @@ function Screen() {
 
   return (
     <SafeAreaView style={styles.screen}>
-      <Text style={styles.heading}>Хранилище</Text>
+      <View style={styles.header}>
+        <Text style={styles.heading}>Хранилище</Text>
+        {sync.session && <Button title="Настройки" secondary action={() => setSheet('settings')} />}
+      </View>
       {sync.session ? (
         <>
-          <Text style={styles.status} accessibilityLiveRegion="polite">
-            {feedback || sync.status}{sync.cache.pending.length ? ` · В очереди: ${sync.cache.pending.length}` : ''}
-          </Text>
-          <View style={styles.actions}>
+          <View style={styles.primaryActions}>
+            <View style={styles.pasteGroup}>
             {Platform.OS === 'ios' && Clipboard.isPasteButtonAvailable ? (
+              <>
+              <Text style={styles.meta}>Отправить из буфера</Text>
               <Clipboard.ClipboardPasteButton
                 acceptedContentTypes={['plain-text']}
                 displayMode="labelOnly"
@@ -190,6 +202,7 @@ function Screen() {
                   if ('text' in result && result.text) action(() => sync.send(result.text));
                 }}
               />
+              </>
             ) : (
               <Button title="Отправить из буфера" action={() => action(async () => {
                 const text = await Clipboard.getStringAsync();
@@ -197,34 +210,18 @@ function Screen() {
                 else setFeedback('Буфер пуст');
               })} />
             )}
-            <Button title="Скопировать полученное" secondary disabled={!sync.latest} action={() => action(async () => {
-              if (sync.latest) await clipboard.copy(sync.latest.text);
-              setFeedback('Скопировано');
-            })} />
-            <View style={styles.fileButtons}>
-              <Button title="Выбрать файл" secondary disabled={fileBusy} action={() => choose(chooseDocuments)} />
-              <Button title="Фото и видео" secondary disabled={fileBusy} action={() => choose(choosePhotos)} />
             </View>
-            {sharedFiles.length > 0 && (
-              <Button title={`Отправить из «Поделиться» · ${sharedFiles.length}`} disabled={fileBusy}
-                action={() => choose(async () => sharedFiles, clearSharedFiles)} />
-            )}
-            <View style={styles.fileButtons}>
-              <Text style={styles.text}>Автоматический буфер</Text>
-              <Switch
-                accessibilityLabel="Автоматический буфер"
-                value={autoClipboard}
-                onValueChange={(enabled) => action(async () => {
-                  await SecureStore.setItemAsync(clipboardPreference, enabled ? 'on' : 'off');
-                  setAutoClipboard(enabled);
-                  await clipboard.setEnabled(enabled);
-                })}
-              />
-            </View>
-            <Text style={styles.meta}>{Platform.OS === 'ios'
-              ? 'Полученный текст копируется автоматически, пока приложение открыто.'
-              : 'Буфер синхронизируется, пока приложение открыто.'}</Text>
+            <Button title="Отправить файл" secondary disabled={fileBusy} action={() => setSheet('files')} />
           </View>
+          {sharedFiles.length > 0 && (
+            <Button title={`Отправить из «Поделиться» · ${sharedFiles.length}`} disabled={fileBusy}
+              action={() => choose(async () => sharedFiles, clearSharedFiles)} />
+          )}
+          {(feedback || sync.cache.pending.length > 0 || (sync.status && sync.status !== 'Синхронизировано' && sync.status !== 'Устройство подключено'))
+            ? <Text style={styles.status} accessibilityLiveRegion="polite">
+              {feedback || sync.status}{sync.cache.pending.length ? ` · В очереди: ${sync.cache.pending.length}` : ''}
+            </Text>
+            : null}
           {sync.cache.pending.filter((item) => item.error).map((item) => (
             <View key={item.id} style={styles.actions}>
               <Text style={styles.error}>{item.error}</Text>
@@ -244,13 +241,46 @@ function Screen() {
                   setFeedback('Скопировано');
                 }
               })} accessibilityHint={item.kind === 'file' ? 'Открывает сохранение файла' : 'Копирует текст'}>
-                <Text style={styles.meta}>{item.source_device_id === sync.session?.device_id ? 'Отправлено' : 'Получено'}</Text>
                 <Text style={styles.text} numberOfLines={6}>{item.kind === 'file' ? item.file_name : item.text}</Text>
-                {item.kind === 'file' && <Text style={styles.meta}>{formatSize(item.file_size)} · Скачать</Text>}
+                <Text style={styles.meta}>{item.kind === 'file' ? `${formatSize(item.file_size)} · Скачать` : 'Копировать'}</Text>
               </Pressable>
             )}
           />
-          <Button title="Выйти из подключения" secondary action={() => action(() => sync.disconnect())} />
+          <Modal visible={sheet !== null} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
+            <View style={styles.scrim}>
+              <SafeAreaView edges={['bottom']} style={styles.sheet}>
+                {sheet === 'files' ? (
+                  <>
+                    <Text style={styles.sheetHeading}>Отправить файл</Text>
+                    <Button title="Выбрать файл" secondary disabled={fileBusy} action={() => choose(chooseDocuments)} />
+                    <Button title="Фото и видео" secondary disabled={fileBusy} action={() => choose(choosePhotos)} />
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.sheetHeading}>Настройки</Text>
+                    <View style={styles.fileButtons}>
+                      <Text style={styles.text}>Автоматический буфер</Text>
+                      <Switch accessibilityLabel="Автоматический буфер" value={autoClipboard}
+                        onValueChange={(enabled) => action(async () => {
+                          await SecureStore.setItemAsync(clipboardPreference, enabled ? 'on' : 'off');
+                          setAutoClipboard(enabled);
+                          await clipboard.setEnabled(enabled);
+                          if (enabled) sync.refresh();
+                        })} />
+                    </View>
+                    <Text style={styles.meta}>{Platform.OS === 'ios'
+                      ? 'Входящий текст попадает в буфер, когда открываешь приложение.'
+                      : 'Буфер синхронизируется, пока приложение открыто.'}</Text>
+                    <Button title="Выйти из подключения" secondary action={() => action(async () => {
+                      await sync.disconnect();
+                      setSheet(null);
+                    })} />
+                  </>
+                )}
+                <Button title="Готово" secondary action={() => setSheet(null)} />
+              </SafeAreaView>
+            </View>
+          </Modal>
         </>
       ) : scanning ? (
         <View style={styles.scanner}>
@@ -268,8 +298,9 @@ function Screen() {
         </View>
       ) : (
         <View style={styles.actions}>
-          <Text style={styles.status}>Подключи устройство по одноразовому коду.</Text>
-          <Button title="Сканировать QR" secondary disabled={busy} action={() => void openScanner()} />
+          <Text style={styles.status}>Для подключения открой QR-код на сервере.</Text>
+          <Button title="Сканировать QR" disabled={busy} action={() => void openScanner()} />
+          {!manualPairing ? <Button title="Ввести код вручную" secondary action={() => setManualPairing(true)} /> : <>
           <TextInput style={styles.input} placeholder="https://сервер" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={server} onChangeText={setServer} />
           <TextInput style={styles.input} placeholder="Код подключения" autoCapitalize="none" autoCorrect={false} value={code} onChangeText={setCode} />
           <TextInput style={styles.input} placeholder="Имя устройства" value={name} onChangeText={setName} />
@@ -285,6 +316,7 @@ function Screen() {
               setBusy(false);
             }
           })} />
+          </>}
           {feedback ? <Text style={styles.error}>{feedback}</Text> : null}
         </View>
       )}
@@ -299,6 +331,7 @@ export default function App() {
 const styles = StyleSheet.create({
   screen: { flex: 1, paddingHorizontal: 20, paddingVertical: 12, backgroundColor: '#f5f7fb' },
   heading: { fontSize: 32, fontWeight: '700', color: '#15263b', marginBottom: 8 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
   status: { color: '#47576e', marginBottom: 12 },
   actions: { gap: 8, marginBottom: 14 },
   input: { borderWidth: 1, borderColor: '#bbc8da', backgroundColor: '#fff', borderRadius: 9, padding: 12, color: '#15263b' },
@@ -315,4 +348,9 @@ const styles = StyleSheet.create({
   scanner: { flex: 1, gap: 8 },
   camera: { flex: 1, maxHeight: 420, backgroundColor: '#15263b' },
   fileButtons: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  primaryActions: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginBottom: 12 },
+  pasteGroup: { flex: 1 },
+  scrim: { flex: 1, backgroundColor: '#0f1b3c70', justifyContent: 'flex-end' },
+  sheet: { padding: 20, gap: 10, borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: '#f5f7fb' },
+  sheetHeading: { color: '#15263b', fontSize: 22, fontWeight: '700', marginBottom: 4 },
 });
