@@ -242,6 +242,11 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            if std::env::var_os("PERSONAL_SYNC_START_IN_TRAY").is_none() {
+                if let Some(window) = app.get_webview_window("main") {
+                    window.show()?;
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

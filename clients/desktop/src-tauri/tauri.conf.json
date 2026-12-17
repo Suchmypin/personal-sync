@@ -9,7 +9,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Personal Sync", "width": 620, "height": 700 }],
+    "windows": [{ "title": "Personal Sync", "width": 620, "height": 700, "visible": false }],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost 'self'; style-src 'self'"
     }

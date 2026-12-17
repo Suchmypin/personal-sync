@@ -1,6 +1,6 @@
 mod api;
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, path::PathBuf};
 
 use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -22,6 +22,8 @@ enum Command {
     Serve {
         #[arg(long, default_value = "127.0.0.1:8787")]
         listen: SocketAddr,
+        #[arg(long)]
+        unix_socket: Option<PathBuf>,
     },
     Pair,
     Devices,
@@ -51,10 +53,19 @@ async fn main() -> Result<()> {
     sqlx::migrate!().run(&db).await?;
 
     match args.command {
-        Command::Serve { listen } => {
-            let listener = tokio::net::TcpListener::bind(listen).await?;
-            eprintln!("Personal Sync: {}", listener.local_addr()?);
-            axum::serve(listener, api::router(db)).await?;
+        Command::Serve {
+            listen,
+            unix_socket,
+        } => {
+            if let Some(path) = unix_socket {
+                let listener = tokio::net::UnixListener::bind(&path)?;
+                eprintln!("Personal Sync: {}", path.display());
+                axum::serve(listener, api::router(db)).await?;
+            } else {
+                let listener = tokio::net::TcpListener::bind(listen).await?;
+                eprintln!("Personal Sync: {}", listener.local_addr()?);
+                axum::serve(listener, api::router(db)).await?;
+            }
         }
         Command::Pair => {
             let code = secret(18)?;
