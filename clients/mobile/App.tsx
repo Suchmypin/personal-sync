@@ -123,19 +123,6 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, phot
   const text = file ? entry.file_name : entry.text;
   return (
     <View style={styles.entry}>
-      {large && session && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Открыть фото ${entry.file_name}`}
-          accessibilityState={{ busy: working, disabled: working }}
-          disabled={working}
-          onPress={() => onPress(entry, 'preview')}
-          style={({ pressed }) => pressed && styles.photoPressed}
-        >
-          <PhotoThumbnail key={session.device_id} entry={entry} session={session}
-            visible={photoVisible} online={online} reduceMotion={reduceMotion} />
-        </Pressable>
-      )}
       <View style={styles.entryRow}>
         <Pressable
           style={({ pressed }) => [styles.entryHit, pressed && styles.entryPressed]}
@@ -145,20 +132,23 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, phot
           accessibilityLabel={text}
           accessibilityState={{ busy: working, disabled: working }}
           accessibilityHint={file ? 'Открывает предпросмотр файла' : 'Копирует текст'}>
-          {file && !large && <AttachmentPreview key={session?.device_id} entry={entry} session={session} />}
+          {large && session ? (
+            <PhotoThumbnail key={session.device_id} entry={entry} session={session}
+              visible={photoVisible} online={online} reduceMotion={reduceMotion} />
+          ) : file && <AttachmentPreview key={session?.device_id} entry={entry} session={session} />}
           <View style={styles.entryBody}>
-            <Text style={styles.text} numberOfLines={file ? 2 : 5}>{text}</Text>
+            <Text style={styles.text} numberOfLines={file ? 2 : isIOS ? 3 : 5}>{text}</Text>
             {caption && <Text numberOfLines={1} style={[styles.meta, transfer?.state === 'error' && styles.errorText]}>{caption}</Text>}
           </View>
           {!file && (isIOS ? (
-            <CopyMark copied={copied} reduceMotion={reduceMotion} />
+            <CopyMark copied={copied} />
           ) : copied ? <Check size={19} color={success} /> : <Copy size={18} color={muted} />)}
         </Pressable>
         {file && (working ? <View style={styles.cardIcon}><ActivityIndicator size="small" color={accent} /></View> : (
           <>
             {isIOS && <Pressable style={({ pressed }) => [styles.copyChip, pressed && styles.copyLatestPressed]} accessibilityRole="button"
               accessibilityLabel="Скопировать файл" onPress={() => onPress(entry, 'copy')}>
-              <CopyMark copied={copied} reduceMotion={reduceMotion} />
+              <CopyMark copied={copied} />
             </Pressable>}
             <Pressable style={styles.cardIcon} accessibilityRole="button"
               accessibilityLabel="Поделиться файлом или сохранить" onPress={() => onPress(entry, 'share')}>
@@ -495,7 +485,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
                 transfer={fileFeedback?.id === item.id ? fileFeedback : undefined} onPress={openEntry} />
             )}
           />
-          <SafeAreaView edges={['bottom']} style={[styles.dock, isIOS && styles.dockGap]}>
+          <SafeAreaView edges={['bottom']} style={styles.dock}>
             {!!(toast || feedback) && (
               <View pointerEvents="none" style={styles.notice} accessibilityLiveRegion="polite">
                 <Text style={styles.noticeText}>{toast || feedback}</Text>
@@ -513,7 +503,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
             )}
             {isIOS ? (
               <View style={styles.primaryActions}>
-                <CopyLatestButton canCopy={!!latestText} copied={latestCopied} reduceMotion={reduceMotion}
+                <CopyLatestButton canCopy={!!latestText} copied={latestCopied}
                   onPress={() => { if (latestText) openEntry(latestText); }} />
                 <Pressable accessibilityRole="button" accessibilityLabel="Добавить"
                   accessibilityState={{ expanded: fileOptions, disabled: fileBusy }}

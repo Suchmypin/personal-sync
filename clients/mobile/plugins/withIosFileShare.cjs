@@ -1,15 +1,19 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const plist = require('@expo/plist').default;
-const { withDangerousMod, withEntitlementsPlist } = require('@expo/config-plugins');
+const { withDangerousMod, withEntitlementsPlist, withXcodeProject } = require('@expo/config-plugins');
 const { withShareExtensionXcodeProject } = require(
   'expo-sharing/plugin/build/ios/withShareExtensionXcodeProject',
 );
 
 module.exports = function withIosFileShare(config) {
   const targetName = 'PersonalSyncShare';
+  const widgetTarget = 'PersonalSyncWidget';
   const source = 'FileShareController.swift';
   const trustSource = 'ServerTrust.swift';
+  const connection = 'Connection.swift';
+  const widgetCopies = { 'WidgetConnection.swift': connection, 'WidgetServerTrust.swift': trustSource };
+  const widgetSources = ['ClipboardActions.swift', 'ClipboardWidget.swift', ...Object.keys(widgetCopies)];
   const groups = 'com.apple.security.application-groups';
   const group = 'group.app.personalsync.shared';
   config = withEntitlementsPlist(config, (mod) => {
@@ -46,21 +50,54 @@ module.exports = function withIosFileShare(config) {
   if (settings.NSLocalNetworkUsageDescription) {
     xml.NSLocalNetworkUsageDescription = settings.NSLocalNetworkUsageDescription;
   }
+  const widgetPlist = {
+    ...xml,
+    NSExtension: { NSExtensionPointIdentifier: 'com.apple.widgetkit-extension' },
+    NSAppTransportSecurity: { NSAllowsArbitraryLoads: false },
+  };
   config = withDangerousMod(config, ['ios', (mod) => {
-    const target = path.join(mod.modRequest.platformProjectRoot, targetName);
-    fs.mkdirSync(target, { recursive: true });
-    fs.writeFileSync(path.join(target, 'Info.plist'), plist.build(xml));
-    fs.writeFileSync(path.join(target, targetName + '.entitlements'), plist.build({ [groups]: [group] }));
-    fs.copyFileSync(path.join(__dirname, source), path.join(target, source));
-    fs.copyFileSync(path.join(__dirname, '../modules/attachment-clipboard/ios', trustSource), path.join(target, trustSource));
+    for (const [name, info, sources] of [
+      [targetName, xml, [source, connection, trustSource]],
+      [widgetTarget, widgetPlist, widgetSources],
+    ]) {
+      const target = path.join(mod.modRequest.platformProjectRoot, name);
+      fs.mkdirSync(target, { recursive: true });
+      fs.writeFileSync(path.join(target, 'Info.plist'), plist.build(info));
+      fs.writeFileSync(path.join(target, name + '.entitlements'), plist.build({ [groups]: [group] }));
+      for (const file of sources) {
+        const shared = widgetCopies[file] ?? file;
+        const from = shared === trustSource ? '../modules/attachment-clipboard/ios' : '.';
+        fs.copyFileSync(path.join(__dirname, from, shared), path.join(target, file));
+      }
+    }
     return mod;
   }]);
-  return withShareExtensionXcodeProject(config, {
+  config = withXcodeProject(config, (mod) => {
+    const project = mod.modResults;
+    const app = project.getFirstTarget();
+    const objects = project.hash.project.objects;
+    const dependencies = objects.PBXTargetDependency ??= {};
+    objects.PBXContainerItemProxy ??= {};
+    const linked = new Set(app.firstTarget.dependencies.map(({ value }) => dependencies[value]?.target));
+    for (const name of [targetName, widgetTarget]) {
+      const uuid = project.findTargetKey(name);
+      if (!uuid) throw new Error(`Missing iOS extension target ${name}`);
+      if (!linked.has(uuid)) project.addTargetDependency(app.uuid, [uuid]);
+    }
+    return mod;
+  });
+  config = withShareExtensionXcodeProject(config, {
     targetName,
     bundleIdentifier: config.ios.bundleIdentifier + '.share',
     deploymentTarget: '16.4',
     shareExtensionFiles: {
-      swiftFiles: [source, trustSource], intentFiles: [], assetDirectories: [],
+      swiftFiles: [source, connection, trustSource], intentFiles: [], assetDirectories: [],
     },
+  });
+  return withShareExtensionXcodeProject(config, {
+    targetName: widgetTarget,
+    bundleIdentifier: config.ios.bundleIdentifier + '.widget',
+    deploymentTarget: '17.0',
+    shareExtensionFiles: { swiftFiles: widgetSources, intentFiles: [], assetDirectories: [] },
   });
 };

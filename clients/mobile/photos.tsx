@@ -18,11 +18,11 @@ export function PhotoThumbnail({ entry, session, visible, online, reduceMotion }
   const { colors, styles } = useContext(ThemeContext);
   const [unavailable, setUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [ratio, setRatio] = useState(4 / 3);
   const [uri, setUri] = useState<string>();
+  const canLoad = entry.file_size <= 8 * 1024 * 1024;
 
   useEffect(() => {
-    if (!visible || uri) return;
+    if (!visible || uri || !canLoad) return;
     let active = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
     setUnavailable(false);
@@ -45,22 +45,19 @@ export function PhotoThumbnail({ entry, session, visible, online, reduceMotion }
       active = false;
       clearTimeout(retry);
     };
-  }, [entry, session, visible, online, uri]);
+  }, [entry, session, visible, online, uri, canLoad]);
 
   return (
-    <View style={[styles.photoThumbnail, !unavailable && { aspectRatio: ratio }]}>
-      {unavailable ? <Images size={25} color={colors.muted} /> : (
+    <View style={styles.photoThumbnail}>
+      {unavailable || (!visible && !uri) || !canLoad ? <Images size={20} color={colors.muted} /> : (
         <>
           {uri && <Image
             source={uri}
             style={styles.thumbnailImage}
-            contentFit="contain"
+            contentFit="cover"
             autoplay={false}
             transition={reduceMotion ? 0 : 140}
-            onLoad={({ source: { width, height } }) => {
-              if (width > 0 && height > 0) setRatio(Math.min(2.4, Math.max(0.9, width / height)));
-              setLoading(false);
-            }}
+            onLoad={() => setLoading(false)}
             onError={() => setUnavailable(true)}
           />}
           {visible && loading && (

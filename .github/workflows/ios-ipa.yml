@@ -58,25 +58,30 @@ jobs:
           version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")
           test "$(/usr/libexec/PlistBuddy -c 'Print NSAppTransportSecurity:NSAllowsArbitraryLoads' "$app/Info.plist")" = false
           xcrun lipo -archs "$app/$binary" | grep -qw arm64
-          extension="$app/PlugIns/PersonalSyncShare.appex"
-          test -s "$extension/Info.plist"
-          extension_binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$extension/Info.plist")
-          xcrun lipo -archs "$extension/$extension_binary" | grep -qw arm64
           # SideStore obtains the requested capabilities from each binary's signature.
           mobile_ios="$GITHUB_WORKSPACE/clients/mobile/ios"
+          extensions=()
+          for target in PersonalSyncShare PersonalSyncWidget; do
+            extension="$app/PlugIns/$target.appex"
+            test -s "$extension/Info.plist"
+            extension_binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$extension/Info.plist")
+            xcrun lipo -archs "$extension/$extension_binary" | grep -qw arm64
+            codesign --force --sign - --generate-entitlement-der \
+              --entitlements "$mobile_ios/$target/$target.entitlements" "$extension"
+            extensions+=("$extension")
+          done
+          test "$(/usr/libexec/PlistBuddy -c 'Print NSExtension:NSExtensionPointIdentifier' "$app/PlugIns/PersonalSyncWidget.appex/Info.plist")" = com.apple.widgetkit-extension
           host_entitlements=()
           for candidate in "$mobile_ios"/*/*.entitlements; do
             case "$candidate" in
-              */Pods/*|*/PersonalSyncShare/*) continue ;;
+              */Pods/*|*/PersonalSyncShare/*|*/PersonalSyncWidget/*) continue ;;
             esac
             host_entitlements+=("$candidate")
           done
           test "${#host_entitlements[@]}" -eq 1
           codesign --force --sign - --generate-entitlement-der \
-            --entitlements "$mobile_ios/PersonalSyncShare/PersonalSyncShare.entitlements" "$extension"
-          codesign --force --sign - --generate-entitlement-der \
             --entitlements "${host_entitlements[0]}" "$app"
-          for bundle in "$app" "$extension"; do
+          for bundle in "$app" "${extensions[@]}"; do
             codesign -d --xml --entitlements - "$bundle" > "$RUNNER_TEMP/personal-sync-entitlements.plist"
             /usr/libexec/PlistBuddy -c 'Print com.apple.security.application-groups:0' \
               "$RUNNER_TEMP/personal-sync-entitlements.plist" | grep -Fx group.app.personalsync.shared
