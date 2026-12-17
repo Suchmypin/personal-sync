@@ -1,5 +1,5 @@
-import { memo, useEffect, useReducer, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, AppState, Button as NativeButton, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { memo, useContext, useEffect, useReducer, useRef, useState } from 'react';
+import { AccessibilityInfo, ActivityIndicator, Appearance, AppState, Button as NativeButton, FlatList, Image, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as Crypto from 'expo-crypto';
@@ -7,13 +7,18 @@ import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
-import { Check, ClipboardPlus, Copy, Download, FileText, Images, LogOut, Paperclip, Settings } from 'lucide-react-native';
+import type { File } from 'expo-file-system';
+import { Check, ClipboardPaste, ClipboardPlus, Copy, Download, FileText, FolderOpen, Images, LogOut, Paperclip, Settings } from 'lucide-react-native';
 import { formatSize, makeStorage, message, Sync, type Entry, type FileEntry, type Session } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
 import { chooseDocuments, choosePhotos, loadAttachment, localFiles, openAttachment, reserveFiles } from './files';
 import { useIncomingFiles } from './incomingFiles';
 import { publishShareSession } from './shareSession';
+import { isPhoto, PhotoThumbnail, PhotoViewer } from './photos';
+import { darkTheme, lightTheme, themePreference, themes, ThemeContext, type Theme } from './theme';
 
+const isIOS = Platform.OS === 'ios';
+const canAutoClipboard = Platform.OS === 'android';
 const secretKey = 'personal-sync-session';
 const lanHost = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_PERSONAL_SYNC_LAN_HOST : undefined;
 let shareSessionReady = true;
@@ -48,19 +53,17 @@ const clipboard = new ClipboardSync(
   Clipboard.getStringAsync,
   async (text) => { await Clipboard.setStringAsync(text); },
   (text) => sync.send(text),
-  () => Platform.OS === 'android' && AppState.currentState === 'active' && !!sync.session,
+  () => canAutoClipboard && AppState.currentState === 'active' && !!sync.session,
   {
-    activeDevice: () => AppState.currentState === 'active' ? sync.session?.device_id ?? null : null,
+    activeDevice: () => canAutoClipboard && AppState.currentState === 'active' ? sync.session?.device_id ?? null : null,
     lastApplied: (device) => SecureStore.getItemAsync(`last-clipboard-${device}`),
     markApplied: (device, id) => SecureStore.setItemAsync(`last-clipboard-${device}`, id),
   },
 );
 const clipboardPreference = 'personal-sync-auto-clipboard';
 
-const accent = '#174ea6';
-const muted = '#526177';
-
 function AttachmentPreview({ entry, session }: { entry: FileEntry; session: Session | null }) {
+  const { colors, styles } = useContext(ThemeContext);
   const [unavailable, setUnavailable] = useState(false);
   const canPreview = session && entry.file_size <= 8 * 1024 * 1024 && /\.(png|jpe?g|webp|gif|heic|heif)$/i.test(entry.file_name);
   return (
@@ -73,7 +76,7 @@ function AttachmentPreview({ entry, session }: { entry: FileEntry; session: Sess
           style={styles.thumbnailImage}
           onError={() => setUnavailable(true)}
         />
-      ) : <FileText size={23} color={accent} />}
+      ) : <FileText size={23} color={colors.accent} />}
     </View>
   );
 }
@@ -88,7 +91,9 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, onPr
   transfer?: FileFeedback;
   onPress: (entry: Entry, action?: FileAction) => void;
 }) {
+  const { colors: { accent, muted, success }, styles } = useContext(ThemeContext);
   const file = entry.kind === 'file';
+  const large = isIOS && file && isPhoto(entry);
   const working = transfer?.state === 'download' || transfer?.state === 'open';
   const caption = transfer?.state === 'download' ? `Загрузка…${transfer.progress ? ` ${transfer.progress}%` : ''}`
     : transfer?.state === 'open' ? 'Файл готов'
@@ -97,33 +102,47 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, onPr
   const text = file ? entry.file_name : entry.text;
   return (
     <View style={styles.entry}>
-      <Pressable
-        style={({ pressed }) => [styles.entryHit, pressed && styles.entryPressed]}
-        onPress={() => onPress(entry, transfer?.state === 'error' ? transfer.action : 'preview')}
-        disabled={working}
-        accessibilityRole="button"
-        accessibilityLabel={text}
-        accessibilityState={{ busy: working, disabled: working }}
-        accessibilityHint={file ? 'Открывает предпросмотр файла' : 'Копирует текст'}>
-        {file && <AttachmentPreview entry={entry} session={session} />}
-        <View style={styles.entryBody}>
-          <Text style={styles.text} numberOfLines={file ? 2 : 5}>{text}</Text>
-          {caption && <Text numberOfLines={1} style={[styles.meta, transfer?.state === 'error' && styles.errorText]}>{caption}</Text>}
-        </View>
-        {!file && (copied ? <Check size={19} color="#258159" /> : <Copy size={18} color={muted} />)}
-      </Pressable>
-      {file && (working ? <View style={styles.cardIcon}><ActivityIndicator size="small" color={accent} /></View> : (
-        <>
-          {Platform.OS === 'ios' && <Pressable style={styles.cardIcon} accessibilityRole="button"
-            accessibilityLabel="Скопировать файл" onPress={() => onPress(entry, 'copy')}>
-            {copied ? <Check size={19} color="#258159" /> : <Copy size={19} color={muted} />}
-          </Pressable>}
-          <Pressable style={styles.cardIcon} accessibilityRole="button"
-            accessibilityLabel="Поделиться файлом или сохранить" onPress={() => onPress(entry, 'share')}>
-            <Download size={19} color={muted} />
-          </Pressable>
-        </>
-      ))}
+      {large && session && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Открыть фото ${entry.file_name}`}
+          accessibilityState={{ busy: working, disabled: working }}
+          disabled={working}
+          onPress={() => onPress(entry, 'preview')}
+          style={({ pressed }) => pressed && styles.photoPressed}
+        >
+          <PhotoThumbnail key={session.device_id} entry={entry} session={session} />
+        </Pressable>
+      )}
+      <View style={styles.entryRow}>
+        <Pressable
+          style={({ pressed }) => [styles.entryHit, pressed && styles.entryPressed]}
+          onPress={() => onPress(entry, transfer?.state === 'error' ? transfer.action : 'preview')}
+          disabled={working}
+          accessibilityRole="button"
+          accessibilityLabel={text}
+          accessibilityState={{ busy: working, disabled: working }}
+          accessibilityHint={file ? 'Открывает предпросмотр файла' : 'Копирует текст'}>
+          {file && !large && <AttachmentPreview key={session?.device_id} entry={entry} session={session} />}
+          <View style={styles.entryBody}>
+            <Text style={styles.text} numberOfLines={file ? 2 : 5}>{text}</Text>
+            {caption && <Text numberOfLines={1} style={[styles.meta, transfer?.state === 'error' && styles.errorText]}>{caption}</Text>}
+          </View>
+          {!file && (copied ? <Check size={19} color={success} /> : <Copy size={18} color={muted} />)}
+        </Pressable>
+        {file && (working ? <View style={styles.cardIcon}><ActivityIndicator size="small" color={accent} /></View> : (
+          <>
+            {isIOS && <Pressable style={styles.cardIcon} accessibilityRole="button"
+              accessibilityLabel="Скопировать файл" onPress={() => onPress(entry, 'copy')}>
+              {copied ? <Check size={19} color={success} /> : <Copy size={19} color={muted} />}
+            </Pressable>}
+            <Pressable style={styles.cardIcon} accessibilityRole="button"
+              accessibilityLabel="Поделиться файлом или сохранить" onPress={() => onPress(entry, 'share')}>
+              <Download size={19} color={muted} />
+            </Pressable>
+          </>
+        ))}
+      </View>
     </View>
   );
 });
@@ -131,6 +150,7 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, onPr
 function Button({ title, action, disabled = false, secondary = false }: {
   title: string; action: () => void; disabled?: boolean; secondary?: boolean;
 }) {
+  const { styles } = useContext(ThemeContext);
   return (
     <Pressable
       accessibilityRole="button"
@@ -143,7 +163,8 @@ function Button({ title, action, disabled = false, secondary = false }: {
   );
 }
 
-function Screen() {
+function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => Promise<void> }) {
+  const { colors: { accent, muted }, styles, dark } = useContext(ThemeContext);
   const [, update] = useReducer((current: number) => current + 1, 0);
   const [server, setServer] = useState(lanHost ? `http://${lanHost}:8787` : '');
   const [code, setCode] = useState('');
@@ -152,7 +173,9 @@ function Screen() {
   const [feedback, setFeedback] = useState('');
   const [autoClipboard, setAutoClipboard] = useState(false);
   const [fileBusy, setFileBusy] = useState(false);
-  const [sheet, setSheet] = useState<'settings' | null>(null);
+  const [settingsVisible, setSettingsVisible] = useState(false);
+  const [photo, setPhoto] = useState<File>();
+  const pendingPicker = useRef<typeof chooseDocuments | null>(null);
   const [fileOptions, setFileOptions] = useState(false);
   const [copiedId, setCopiedId] = useState<string>();
   const [toast, setToast] = useState('');
@@ -168,12 +191,16 @@ function Screen() {
 
   useEffect(() => {
     sync.onUpdate = update;
-    sync.onIncoming = (entry) => void clipboard.receive(entry)
-      .catch(() => setFeedback('Не удалось записать полученный текст в буфер.'));
+    if (canAutoClipboard) {
+      sync.onIncoming = (entry) => void clipboard.receive(entry)
+        .catch(() => setFeedback('Не удалось записать полученный текст в буфер.'));
+    }
     void sync.load().then(async () => {
-      const enabled = await SecureStore.getItemAsync(clipboardPreference) === 'on';
-      setAutoClipboard(enabled);
-      await clipboard.setEnabled(enabled);
+      if (canAutoClipboard) {
+        const enabled = await SecureStore.getItemAsync(clipboardPreference) === 'on';
+        setAutoClipboard(enabled);
+        await clipboard.setEnabled(enabled);
+      }
       sync.start();
     }).catch((error: unknown) => setFeedback(message(error)))
       .finally(() => setBusy(false));
@@ -181,13 +208,13 @@ function Screen() {
       if (state === 'active') {
         sync.start();
         sync.refresh();
-        void clipboard.check().catch(() => {});
+        if (canAutoClipboard) void clipboard.check().catch(() => {});
       } else {
-        clipboard.resetBaseline();
+        if (canAutoClipboard) clipboard.resetBaseline();
         sync.stop();
       }
     });
-    const clipboardChanges = Platform.OS === 'android'
+    const clipboardChanges = canAutoClipboard
       ? Clipboard.addClipboardListener(() => { void clipboard.check().catch(() => {}); })
       : undefined;
     const timer = setInterval(() => {
@@ -234,7 +261,11 @@ function Screen() {
       (progress) => setFileFeedback({ id: entry.id, state: 'download', progress, action }),
     ).then(async (file) => {
       setFileFeedback({ id: entry.id, state: 'open', action });
-      await openAttachment(file, action);
+      if (isIOS && action === 'preview' && isPhoto(entry)) {
+        setPhoto(file);
+      } else {
+        await openAttachment(file, action);
+      }
       if (action === 'copy') {
         setCopiedId(entry.id);
         showToast('Файл скопирован');
@@ -274,6 +305,18 @@ function Screen() {
         setFileBusy(false);
       }
     });
+  }
+
+  function selectSource(picker: typeof chooseDocuments) {
+    if (pendingPicker.current) return;
+    pendingPicker.current = picker;
+    setFileOptions(false);
+  }
+
+  function onSourceDismiss() {
+    const picker = pendingPicker.current;
+    pendingPicker.current = null;
+    if (picker) choose(picker);
   }
 
   async function openScanner() {
@@ -319,6 +362,7 @@ function Screen() {
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
+      {isIOS && !photo && <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />}
       <SafeAreaView edges={['top']} style={styles.headerPanel}>
       <View style={styles.header}>
         <View>
@@ -330,9 +374,9 @@ function Screen() {
             </Text>
           </View>
         </View>
-        {sync.session && (
+        {(isIOS || sync.session) && (
           <Pressable accessibilityRole="button" accessibilityLabel="Настройки"
-            style={styles.settingsButton} onPress={() => setSheet('settings')}>
+            disabled={!!fileFeedback && fileFeedback.state !== 'error'} style={styles.settingsButton} onPress={() => { setFeedback(''); setSettingsVisible(true); }}>
             <Settings size={22} color={accent} />
           </Pressable>
         )}
@@ -348,7 +392,10 @@ function Screen() {
             style={styles.feed}
             contentContainerStyle={styles.feedContent}
             data={sync.cache.entries}
+            initialNumToRender={isIOS ? 6 : undefined}
+            windowSize={isIOS ? 5 : undefined}
             keyExtractor={(item) => item.id}
+            ItemSeparatorComponent={isIOS ? () => <View style={styles.feedSeparator} /> : undefined}
             ListEmptyComponent={<Text style={styles.status}>История пока пуста</Text>}
             maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 24 }}
             refreshing={false}
@@ -366,13 +413,13 @@ function Screen() {
                 transfer={fileFeedback?.id === item.id ? fileFeedback : undefined} onPress={openEntry} />
             )}
           />
-          <SafeAreaView edges={['bottom']} style={styles.dock}>
+          <SafeAreaView edges={['bottom']} style={[styles.dock, isIOS && styles.dockGap]}>
             {!!(toast || feedback) && (
               <View pointerEvents="none" style={styles.notice} accessibilityLiveRegion="polite">
                 <Text style={styles.noticeText}>{toast || feedback}</Text>
               </View>
             )}
-            {fileOptions && (
+            {!isIOS && fileOptions && (
               <View style={styles.attachmentOptions}>
                 <Pressable style={styles.fileOption} accessibilityRole="button" onPress={() => choose(chooseDocuments)}>
                   <FileText size={19} color={accent} /><Text style={styles.secondaryText}>Файлы</Text>
@@ -389,59 +436,47 @@ function Screen() {
                   if (text) await sync.send(text);
                   else showToast('В буфере нет текста');
                 })}>
-                  <ClipboardPlus size={20} color="#fff" /><Text style={styles.buttonText}>Вставить</Text>
+                  {isIOS ? <ClipboardPaste size={20} color="#fff" /> : <ClipboardPlus size={20} color="#fff" />}<Text style={styles.buttonText}>Вставить</Text>
                 </Pressable>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Прикрепить файл"
                 accessibilityState={{ expanded: fileOptions, disabled: fileBusy }}
                 disabled={fileBusy} onPress={() => setFileOptions(!fileOptions)}
-                style={[styles.attach, fileOptions && styles.attachSelected, fileBusy && styles.disabled]}>
+                style={[styles.attach, isIOS && styles.attachIcon, fileOptions && styles.attachSelected, fileBusy && styles.disabled]}>
                 {fileBusy ? <ActivityIndicator size="small" color={accent} /> : <Paperclip size={20} color={accent} />}
-                <Text style={styles.secondaryText}>{fileBusy ? 'Выбор…' : 'Файл'}</Text>
+                {!isIOS && <Text style={styles.secondaryText}>{fileBusy ? 'Выбор…' : 'Файл'}</Text>}
               </Pressable>
             </View>
           </SafeAreaView>
-          <Modal visible={sheet !== null} animationType="slide" presentationStyle="pageSheet"
-            allowSwipeDismissal onRequestClose={() => setSheet(null)}>
-            <SafeAreaView style={styles.settingsSheet}>
-              <View style={styles.settingsHeader}>
-                <Text accessibilityRole="header" style={styles.sheetHeading}>Настройки</Text>
-                <NativeButton title="Готово" color={accent} onPress={() => setSheet(null)} />
-              </View>
-              <ScrollView contentContainerStyle={styles.settingsContent} alwaysBounceVertical={false}>
-                {!connected && !!sync.status && <Text style={styles.errorText}>{sync.status}</Text>}
-                <View style={styles.settingsCard}>
-                  <View style={styles.settingsRow}>
-                    <View style={styles.settingIcon}><ClipboardPlus size={19} color={accent} /></View>
-                    <Text style={styles.settingsLabel}>Автоматический буфер</Text>
-                    <Switch accessibilityLabel="Автоматический буфер" value={autoClipboard}
-                    trackColor={{ true: accent }}
-                    onValueChange={(enabled) => action(async () => {
-                      await SecureStore.setItemAsync(clipboardPreference, enabled ? 'on' : 'off');
-                      setAutoClipboard(enabled);
-                      await clipboard.setEnabled(enabled);
-                      if (enabled) sync.refresh();
-                    })} />
-                  </View>
-                  <Text style={styles.settingsDescription}>{Platform.OS === 'ios'
-                    ? 'Входящий текст попадает в буфер, когда открываешь приложение.'
-                    : 'Буфер синхронизируется, пока приложение открыто.'}</Text>
+          {isIOS && (
+            <Modal visible={fileOptions} transparent animationType="fade" onDismiss={onSourceDismiss}
+              onRequestClose={() => setFileOptions(false)}>
+              <SafeAreaProvider>
+                <View style={styles.sourceOverlay}>
+                  <Pressable accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+                    style={StyleSheet.absoluteFill} onPress={() => setFileOptions(false)} />
+                  <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sourcePanel} accessibilityViewIsModal>
+                    <View style={styles.sourceHeader}>
+                      <Text accessibilityRole="header" style={styles.sourceTitle}>Добавить вложение</Text>
+                      <NativeButton title="Отмена" color={accent} onPress={() => setFileOptions(false)} />
+                    </View>
+                    <Pressable accessibilityRole="button" onPress={() => selectSource(chooseDocuments)}
+                      style={({ pressed }) => [styles.sourceRow, pressed && styles.entryPressed]}>
+                      <FolderOpen size={22} color={accent} /><Text style={styles.settingsLabel}>Файлы</Text>
+                    </Pressable>
+                    <Pressable accessibilityRole="button" onPress={() => selectSource(choosePhotos)}
+                      style={({ pressed }) => [styles.sourceRow, styles.sourceSeparator, pressed && styles.entryPressed]}>
+                      <Images size={22} color={accent} /><Text style={styles.settingsLabel}>Фото и видео</Text>
+                    </Pressable>
+                  </SafeAreaView>
                 </View>
-                {Platform.OS === 'ios' && !shareSessionReady && (
-                  <Text style={styles.error}>Подпись iOS не дала меню «Поделиться» доступ к подключению.</Text>
-                )}
-                <Pressable accessibilityRole="button"
-                  style={({ pressed }) => [styles.settingsRow, styles.settingsCard, pressed && styles.entryPressed]}
-                  onPress={() => action(async () => {
-                    await sync.disconnect();
-                    setSheet(null);
-                  })}>
-                  <View style={styles.settingIcon}><LogOut size={18} color="#982b2b" /></View>
-                  <Text style={[styles.settingsLabel, styles.errorText]}>Выйти из подключения</Text>
-                </Pressable>
-              </ScrollView>
-            </SafeAreaView>
-          </Modal>
+              </SafeAreaProvider>
+            </Modal>
+          )}
+          {photo && (
+            <PhotoViewer file={photo} close={() => setPhoto(undefined)}
+              onFallbackError={() => showToast('Не удалось открыть изображение')} />
+          )}
         </>
       ) : scanning ? (
         <View style={styles.scanner}>
@@ -462,9 +497,9 @@ function Screen() {
           <Text style={styles.status}>Для подключения открой QR-код на сервере.</Text>
           <Button title="Сканировать QR" disabled={busy} action={() => void openScanner()} />
           {!manualPairing ? <Button title="Ввести код вручную" secondary action={() => setManualPairing(true)} /> : <>
-          <TextInput style={styles.input} placeholder="https://сервер" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={server} onChangeText={setServer} />
-          <TextInput style={styles.input} placeholder="Код подключения" autoCapitalize="none" autoCorrect={false} value={code} onChangeText={setCode} />
-          <TextInput style={styles.input} placeholder="Имя устройства" value={name} onChangeText={setName} />
+          <TextInput style={styles.input} placeholderTextColor={muted} placeholder="https://сервер" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={server} onChangeText={setServer} />
+          <TextInput style={styles.input} placeholderTextColor={muted} placeholder="Код подключения" autoCapitalize="none" autoCorrect={false} value={code} onChangeText={setCode} />
+          <TextInput style={styles.input} placeholderTextColor={muted} placeholder="Имя устройства" value={name} onChangeText={setName} />
           <Button title="Подключить" disabled={busy || !server.trim() || !code.trim() || !name.trim()} action={() => action(async () => {
             setBusy(true);
             try {
@@ -481,64 +516,115 @@ function Screen() {
           {feedback ? <Text style={styles.error}>{feedback}</Text> : null}
         </View>
       )}
+      <Modal visible={settingsVisible} animationType="slide"
+        presentationStyle="fullScreen" onRequestClose={() => setSettingsVisible(false)}>
+        <SafeAreaProvider>
+          <SafeAreaView style={styles.settingsSheet}>
+            <View style={styles.settingsHeader}>
+              <Text accessibilityRole="header" style={styles.sheetHeading}>Настройки</Text>
+              <NativeButton title="Готово" color={accent} onPress={() => setSettingsVisible(false)} />
+            </View>
+            <ScrollView contentContainerStyle={styles.settingsContent} alwaysBounceVertical={false}>
+              {!!feedback && <Text style={styles.error}>{feedback}</Text>}
+              {!isIOS && !connected && !!sync.status && <Text style={styles.errorText}>{sync.status}</Text>}
+              {isIOS && (
+                <View>
+                  <Text accessibilityRole="header" style={styles.settingsSection}>Внешний вид</Text>
+                  <View style={styles.settingsCard}>
+                    {themes.map(({ value, title }, index) => (
+                      <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: theme === value }}
+                        onPress={() => action(() => setTheme(value))}
+                        style={({ pressed }) => [styles.settingsRow, index > 0 && styles.settingsSeparator, pressed && styles.settingsPressed]}>
+                        <Text style={styles.settingsLabel}>{title}</Text>
+                        {theme === value && <Check size={20} color={accent} />}
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              )}
+              {canAutoClipboard && (
+                <View style={styles.settingsCard}>
+                  <View style={styles.settingsRow}>
+                    <View style={styles.settingIcon}><ClipboardPlus size={19} color={accent} /></View>
+                    <Text style={styles.settingsLabel}>Автоматический буфер</Text>
+                    <Switch accessibilityLabel="Автоматический буфер" value={autoClipboard}
+                      trackColor={{ true: accent }}
+                      onValueChange={(enabled) => action(async () => {
+                        await SecureStore.setItemAsync(clipboardPreference, enabled ? 'on' : 'off');
+                        setAutoClipboard(enabled);
+                        await clipboard.setEnabled(enabled);
+                        if (enabled) sync.refresh();
+                      })} />
+                  </View>
+                  <Text style={styles.settingsDescription}>Буфер синхронизируется, пока приложение открыто.</Text>
+                </View>
+              )}
+              {sync.session && (
+                <View>
+                  {isIOS && <Text accessibilityRole="header" style={styles.settingsSection}>Подключение</Text>}
+                  <View style={styles.settingsCard}>
+                    {isIOS && (
+                      <View style={styles.settingsRow}>
+                        <Text style={styles.settingsLabel}>Сервер</Text>
+                        <Text selectable style={styles.settingsValue}>{sync.session.url}</Text>
+                      </View>
+                    )}
+                    <Pressable accessibilityRole="button"
+                      style={({ pressed }) => [styles.settingsRow, isIOS && styles.settingsSeparator, pressed && styles.settingsPressed]}
+                      onPress={() => action(async () => {
+                        await sync.disconnect();
+                        setSettingsVisible(false);
+                      })}>
+                      {!isIOS && <View style={styles.settingIcon}><LogOut size={18} color={muted} /></View>}
+                      <Text style={[styles.settingsLabel, styles.settingsError]}>Выйти из подключения</Text>
+                    </Pressable>
+                  </View>
+                  {isIOS && !connected && !!sync.status && <Text style={styles.settingsFootnote}>{sync.status}</Text>}
+                  {isIOS && !shareSessionReady && (
+                    <Text style={styles.settingsFootnote}>Подпись iOS не дала меню «Поделиться» доступ к подключению.</Text>
+                  )}
+                </View>
+              )}
+            </ScrollView>
+          </SafeAreaView>
+        </SafeAreaProvider>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 export default function App() {
-  return <SafeAreaProvider><Screen /></SafeAreaProvider>;
-}
+  const scheme = useColorScheme();
+  const [theme, setTheme] = useState<Theme>('auto');
+  const themeChanged = useRef(false);
+  const themeSave = useRef(Promise.resolve());
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#f1f4f9' },
-  heading: { fontSize: 26, fontWeight: '700', letterSpacing: -.7, color: '#15263b' },
-  headerPanel: { backgroundColor: '#fff', borderBottomLeftRadius: 22, borderBottomRightRadius: 22, marginBottom: 10 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, paddingHorizontal: 16 },
-  connection: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4 },
-  connectionText: { color: muted, fontSize: 13 },
-  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#9a6621' },
-  dotConnected: { backgroundColor: '#258159' },
-  settingsButton: { width: 46, height: 46, borderRadius: 15, backgroundColor: '#edf2fa', alignItems: 'center', justifyContent: 'center' },
-  feed: { flex: 1 },
-  feedContent: { paddingBottom: 6, paddingHorizontal: 14 },
-  status: { color: '#47576e', marginBottom: 12 },
-  actions: { gap: 8, marginBottom: 14, marginHorizontal: 14 },
-  input: { borderWidth: 1, borderColor: '#bbc8da', backgroundColor: '#fff', borderRadius: 9, padding: 12, color: '#15263b' },
-  button: { minHeight: 44, backgroundColor: '#174ea6', borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
-  buttonText: { color: '#fff', fontWeight: '600' },
-  secondary: { backgroundColor: '#e5ebf5' },
-  secondaryText: { color: '#173960', fontWeight: '600' },
-  disabled: { opacity: 0.45 },
-  entry: { flexDirection: 'row', alignItems: 'center', paddingRight: 4, backgroundColor: '#fff', borderRadius: 15, marginBottom: 8, overflow: 'hidden' },
-  entryHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, minHeight: 52 },
-  cardIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  entryPressed: { backgroundColor: '#e5ebf5' },
-  entryBody: { flex: 1 },
-  thumbnail: { width: 62, height: 62, borderRadius: 10, overflow: 'hidden', backgroundColor: '#edf2fa', alignItems: 'center', justifyContent: 'center' },
-  thumbnailImage: { width: '100%', height: '100%' },
-  meta: { color: '#47576e', fontSize: 12, marginBottom: 4 },
-  text: { color: '#15263b', fontSize: 16 },
-  error: { color: '#982b2b', marginBottom: 8 },
-  errorText: { color: '#982b2b' },
-  scanner: { flex: 1, gap: 8 },
-  camera: { flex: 1, maxHeight: 420, backgroundColor: '#15263b' },
-  primaryActions: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
-  dock: { paddingTop: 10, paddingBottom: 8, paddingHorizontal: 14, backgroundColor: '#fff', borderTopLeftRadius: 22, borderTopRightRadius: 22, borderColor: '#e5ebf5', borderTopWidth: StyleSheet.hairlineWidth },
-  pasteFallback: { minHeight: 50, backgroundColor: accent, borderRadius: 12, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
-  attach: { minWidth: 88, minHeight: 50, paddingHorizontal: 11, backgroundColor: '#edf2fa', borderRadius: 12, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
-  attachSelected: { backgroundColor: '#dce8f9' },
-  fileOption: { flex: 1, minHeight: 46, backgroundColor: '#edf2fa', borderRadius: 12, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
-  pasteGroup: { flex: 1 },
-  attachmentOptions: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  notice: { position: 'absolute', bottom: '100%', alignSelf: 'center', zIndex: 2, maxWidth: '96%', borderRadius: 14, paddingVertical: 9, paddingHorizontal: 15, backgroundColor: '#22354f' },
-  noticeText: { color: '#fff', fontSize: 14, textAlign: 'center' },
-  settingsSheet: { flex: 1, backgroundColor: '#f1f4f9' },
-  settingsHeader: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, backgroundColor: '#fff', borderBottomLeftRadius: 22, borderBottomRightRadius: 22 },
-  settingsContent: { padding: 14, gap: 10 },
-  settingsCard: { backgroundColor: '#fff', borderRadius: 15 },
-  settingsRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 8 },
-  settingIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: '#edf2fa', borderRadius: 10 },
-  settingsDescription: { color: muted, fontSize: 13, paddingHorizontal: 12, paddingBottom: 12 },
-  settingsLabel: { flex: 1, color: '#15263b', fontSize: 16 },
-  sheetHeading: { color: '#15263b', fontSize: 22, fontWeight: '700' },
-});
+  useEffect(() => {
+    if (!isIOS) return;
+    let mounted = true;
+    void SecureStore.getItemAsync(themePreference).then((value) => {
+      if (!mounted || themeChanged.current || (value !== 'dark' && value !== 'light')) return;
+      setTheme(value);
+      Appearance.setColorScheme(value);
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
+  function changeTheme(value: Theme) {
+    themeChanged.current = true;
+    setTheme(value);
+    Appearance.setColorScheme(value);
+    const save = themeSave.current.then(() => SecureStore.setItemAsync(themePreference, value));
+    themeSave.current = save.catch(() => {});
+    return save;
+  }
+
+  const dark = isIOS && (theme === 'dark' || (theme === 'auto' && scheme === 'dark'));
+  return (
+    <SafeAreaProvider>
+      <ThemeContext.Provider value={dark ? darkTheme : lightTheme}>
+        <Screen theme={theme} setTheme={changeTheme} />
+      </ThemeContext.Provider>
+    </SafeAreaProvider>
+  );
+}
