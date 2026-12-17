@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Подключение устройств · Personal Sync</title>
+  <link rel="stylesheet" href="/panel.css">
+  <script defer src="/panel.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Подключение устройства</h1>
+    <p>Открой Personal Sync на телефоне. Отсканируй QR или введи адрес и код вручную.</p>
+    <button id="generate" type="button">Создать код</button>
+    <p id="status" role="status"></p>
+    <section id="pairing" hidden aria-label="Данные подключения">
+      <img id="qr" alt="QR-код подключения Personal Sync">
+      <div>
+        <label for="address">Адрес сервера</label>
+        <input id="address" readonly>
+        <label for="code">Одноразовый код</label>
+        <input id="code" readonly autocomplete="off">
+        <button id="copy" type="button">Копировать код</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

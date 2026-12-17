@@ -1,12 +1,15 @@
+mod admin;
 mod api;
 
 use std::{net::SocketAddr, path::PathBuf};
 
 use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use chrono::{DateTime, Utc};
 use clap::{Parser, Subcommand};
 use sha2::{Digest, Sha256};
-use sqlx::postgres::PgPoolOptions;
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use url::Url;
 use uuid::Uuid;
 
 #[derive(Parser)]
@@ -24,6 +27,10 @@ enum Command {
         listen: SocketAddr,
         #[arg(long)]
         unix_socket: Option<PathBuf>,
+        #[arg(long, requires = "pairing_url")]
+        admin_listen: Option<SocketAddr>,
+        #[arg(long, requires = "admin_listen")]
+        pairing_url: Option<Url>,
     },
     Pair,
     Devices,
@@ -42,6 +49,31 @@ fn digest(secret: &str) -> Vec<u8> {
     Sha256::digest(secret.as_bytes()).to_vec()
 }
 
+async fn issue_pairing(db: &PgPool) -> Result<(String, DateTime<Utc>)> {
+    let code = secret(18)?;
+    let expires_at = sqlx::query_scalar(
+        "INSERT INTO pairing_codes VALUES ($1, now() + interval '10 minutes', NULL)
+         RETURNING expires_at",
+    )
+    .bind(digest(&code))
+    .fetch_one(db)
+    .await?;
+    Ok((code, expires_at))
+}
+
+async fn serve_app(db: PgPool, listen: SocketAddr, unix_socket: Option<PathBuf>) -> Result<()> {
+    if let Some(path) = unix_socket {
+        let listener = tokio::net::UnixListener::bind(&path)?;
+        eprintln!("Personal Sync: {}", path.display());
+        axum::serve(listener, api::router(db)).await?;
+    } else {
+        let listener = tokio::net::TcpListener::bind(listen).await?;
+        eprintln!("Personal Sync: {}", listener.local_addr()?);
+        axum::serve(listener, api::router(db)).await?;
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
@@ -56,25 +88,18 @@ async fn main() -> Result<()> {
         Command::Serve {
             listen,
             unix_socket,
+            admin_listen,
+            pairing_url,
         } => {
-            if let Some(path) = unix_socket {
-                let listener = tokio::net::UnixListener::bind(&path)?;
-                eprintln!("Personal Sync: {}", path.display());
-                axum::serve(listener, api::router(db)).await?;
+            if let (Some(address), Some(url)) = (admin_listen, pairing_url) {
+                let panel = admin::serve(db.clone(), address, url);
+                tokio::try_join!(serve_app(db, listen, unix_socket), panel)?;
             } else {
-                let listener = tokio::net::TcpListener::bind(listen).await?;
-                eprintln!("Personal Sync: {}", listener.local_addr()?);
-                axum::serve(listener, api::router(db)).await?;
+                serve_app(db, listen, unix_socket).await?;
             }
         }
         Command::Pair => {
-            let code = secret(18)?;
-            sqlx::query(
-                "INSERT INTO pairing_codes VALUES ($1, now() + interval '10 minutes', NULL)",
-            )
-            .bind(digest(&code))
-            .execute(&db)
-            .await?;
+            let (code, _) = issue_pairing(&db).await?;
             println!("{code}");
         }
         Command::Devices => {
