@@ -32,6 +32,7 @@ module.exports = function withIosFileShare(config) {
       NSExtensionPrincipalClass: '$(PRODUCT_MODULE_NAME).FileShareController',
       NSExtensionAttributes: {
         NSExtensionActivationRule: {
+          NSExtensionActivationDictionaryVersion: 2,
           NSExtensionActivationSupportsImageWithMaxCount: 10,
           NSExtensionActivationSupportsMovieWithMaxCount: 10,
           NSExtensionActivationSupportsFileWithMaxCount: 10,

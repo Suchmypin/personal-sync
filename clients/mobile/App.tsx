@@ -271,27 +271,27 @@ function Screen() {
           <Modal visible={sheet !== null} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
             <View style={styles.scrim}>
               <SafeAreaView edges={['bottom']} style={styles.sheet}>
-                    <Text style={styles.sheetHeading}>Настройки</Text>
+                <Text style={styles.sheetHeading}>Настройки</Text>
                 <View style={styles.fileButtons}>
-                      <Text style={styles.text}>Автоматический буфер</Text>
-                      <Switch accessibilityLabel="Автоматический буфер" value={autoClipboard}
-                        onValueChange={(enabled) => action(async () => {
-                          await SecureStore.setItemAsync(clipboardPreference, enabled ? 'on' : 'off');
-                          setAutoClipboard(enabled);
-                          await clipboard.setEnabled(enabled);
-                          if (enabled) sync.refresh();
-                        })} />
-                    </View>
-                    <Text style={styles.meta}>{Platform.OS === 'ios'
-                      ? 'Входящий текст попадает в буфер, когда открываешь приложение.'
-                      : 'Буфер синхронизируется, пока приложение открыто.'}</Text>
-                    {Platform.OS === 'ios' && !shareSessionReady && (
-                      <Text style={styles.error}>Подпись iOS не дала меню «Поделиться» доступ к подключению.</Text>
-                    )}
-                    <Button title="Выйти из подключения" secondary action={() => action(async () => {
-                      await sync.disconnect();
-                      setSheet(null);
+                  <Text style={styles.text}>Автоматический буфер</Text>
+                  <Switch accessibilityLabel="Автоматический буфер" value={autoClipboard}
+                    onValueChange={(enabled) => action(async () => {
+                      await SecureStore.setItemAsync(clipboardPreference, enabled ? 'on' : 'off');
+                      setAutoClipboard(enabled);
+                      await clipboard.setEnabled(enabled);
+                      if (enabled) sync.refresh();
                     })} />
+                </View>
+                <Text style={styles.meta}>{Platform.OS === 'ios'
+                  ? 'Входящий текст попадает в буфер, когда открываешь приложение.'
+                  : 'Буфер синхронизируется, пока приложение открыто.'}</Text>
+                {Platform.OS === 'ios' && !shareSessionReady && (
+                  <Text style={styles.error}>Подпись iOS не дала меню «Поделиться» доступ к подключению.</Text>
+                )}
+                <Button title="Выйти из подключения" secondary action={() => action(async () => {
+                  await sync.disconnect();
+                  setSheet(null);
+                })} />
                 <Button title="Готово" secondary action={() => setSheet(null)} />
               </SafeAreaView>
             </View>
