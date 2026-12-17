@@ -1,13 +1,16 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { AppState, FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, FlatList, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
+import { useIncomingShare } from 'expo-sharing';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
-import { makeStorage, message, Sync } from '../../shared/sync';
+import { formatSize, makeStorage, message, Sync } from '../../shared/sync';
+import { ClipboardSync } from '../../shared/clipboard';
+import { chooseDocuments, choosePhotos, localFiles, reserveFiles, saveAttachment } from './files';
 
 const secretKey = 'personal-sync-session';
 const lanHost = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_PERSONAL_SYNC_LAN_HOST : undefined;
@@ -29,7 +32,14 @@ const sync = new Sync(makeStorage(
   async (key, value) => {
     await (await db()).runAsync('INSERT OR REPLACE INTO cache VALUES (?, ?)', key, value);
   },
-), fetch as ConstructorParameters<typeof Sync>[1], Crypto.randomUUID, lanHost);
+), fetch as ConstructorParameters<typeof Sync>[1], Crypto.randomUUID, lanHost, localFiles);
+const clipboard = new ClipboardSync(
+  Clipboard.getStringAsync,
+  async (text) => { await Clipboard.setStringAsync(text); },
+  (text) => sync.send(text),
+  () => Platform.OS === 'android' && AppState.currentState === 'active' && !!sync.session,
+);
+const clipboardPreference = 'personal-sync-auto-clipboard';
 
 function Button({ title, action, disabled = false, secondary = false }: {
   title: string; action: () => void; disabled?: boolean; secondary?: boolean;
@@ -53,32 +63,79 @@ function Screen() {
   const [name, setName] = useState(Platform.OS === 'ios' ? 'iPhone' : 'Android');
   const [busy, setBusy] = useState(true);
   const [feedback, setFeedback] = useState('');
+  const [autoClipboard, setAutoClipboard] = useState(false);
+  const [fileBusy, setFileBusy] = useState(false);
+  const incomingShare = useIncomingShare();
+  const sharedFiles = Platform.OS === 'android' ? incomingShare.resolvedSharedPayloads.flatMap((item) =>
+    item.contentUri?.startsWith('file://') && item.contentType !== 'website'
+      ? [{ uri: item.contentUri, name: item.originalName || 'Вложение' }]
+      : []) : [];
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
   const scanHandled = useRef(false);
 
   useEffect(() => {
     sync.onUpdate = update;
-    void sync.load().then(() => sync.start()).catch((error: unknown) => setFeedback(message(error)))
+    sync.onIncoming = ({ text }) => {
+      if (AppState.currentState === 'active') void clipboard.copy(text, true).catch(() => {});
+    };
+    void sync.load().then(async () => {
+      const enabled = await SecureStore.getItemAsync(clipboardPreference) === 'on';
+      setAutoClipboard(enabled);
+      await clipboard.setEnabled(enabled);
+      sync.start();
+    }).catch((error: unknown) => setFeedback(message(error)))
       .finally(() => setBusy(false));
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') sync.start();
-      else sync.stop();
+      if (state === 'active') {
+        sync.start();
+        void clipboard.check().catch(() => {});
+      } else {
+        clipboard.resetBaseline();
+        sync.stop();
+      }
     });
+    const clipboardChanges = Platform.OS === 'android'
+      ? Clipboard.addClipboardListener(() => { void clipboard.check().catch(() => {}); })
+      : undefined;
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') sync.refresh();
     }, 15_000);
     return () => {
       subscription.remove();
+      clipboardChanges?.remove();
       clearInterval(timer);
       sync.stop();
       sync.onUpdate = () => {};
+      sync.onIncoming = () => {};
     };
   }, []);
 
   function action(work: () => Promise<void>) {
     setFeedback('');
     void work().catch((error: unknown) => setFeedback(message(error)));
+  }
+
+  function choose(picker: typeof chooseDocuments, afterQueued?: () => void) {
+    if (fileBusy) return;
+    setFileBusy(true);
+    action(async () => {
+      try {
+        const files = await picker();
+        if (!files.length) return;
+        const { accepted, rejected } = reserveFiles(files);
+        try {
+          await sync.sendFiles(accepted);
+          if (accepted.length === files.length) afterQueued?.();
+        } catch (error) {
+          accepted.forEach(localFiles.release);
+          throw error;
+        }
+        if (rejected) setFeedback(`Пропущено: ${rejected}. Файл должен быть доступен и занимать до 64 МиБ.`);
+      } finally {
+        setFileBusy(false);
+      }
+    });
   }
 
   async function openScanner() {
@@ -145,9 +202,32 @@ function Screen() {
               })} />
             )}
             <Button title="Скопировать полученное" secondary disabled={!sync.latest} action={() => action(async () => {
-              if (sync.latest) await Clipboard.setStringAsync(sync.latest.text);
+              if (sync.latest) await clipboard.copy(sync.latest.text);
               setFeedback('Скопировано');
             })} />
+            <View style={styles.fileButtons}>
+              <Button title="Выбрать файл" secondary disabled={fileBusy} action={() => choose(chooseDocuments)} />
+              <Button title="Фото и видео" secondary disabled={fileBusy} action={() => choose(choosePhotos)} />
+            </View>
+            {sharedFiles.length > 0 && (
+              <Button title={`Отправить из «Поделиться» · ${sharedFiles.length}`} disabled={fileBusy}
+                action={() => choose(async () => sharedFiles, incomingShare.clearSharedPayloads)} />
+            )}
+            <View style={styles.fileButtons}>
+              <Text style={styles.text}>Автоматический буфер</Text>
+              <Switch
+                accessibilityLabel="Автоматический буфер"
+                value={autoClipboard}
+                onValueChange={(enabled) => action(async () => {
+                  await SecureStore.setItemAsync(clipboardPreference, enabled ? 'on' : 'off');
+                  setAutoClipboard(enabled);
+                  await clipboard.setEnabled(enabled);
+                })}
+              />
+            </View>
+            <Text style={styles.meta}>{Platform.OS === 'ios'
+              ? 'Полученный текст копируется автоматически, пока приложение открыто.'
+              : 'Буфер синхронизируется, пока приложение открыто.'}</Text>
           </View>
           {sync.cache.pending.filter((item) => item.error).map((item) => (
             <View key={item.id} style={styles.actions}>
@@ -161,11 +241,16 @@ function Screen() {
             ListEmptyComponent={<Text style={styles.status}>История пока пуста</Text>}
             renderItem={({ item }) => (
               <Pressable style={styles.entry} onPress={() => action(async () => {
-                await Clipboard.setStringAsync(item.text);
-                setFeedback('Скопировано');
-              })} accessibilityHint="Копирует текст">
+                if (item.kind === 'file') {
+                  if (sync.session) await saveAttachment(sync.session, item);
+                } else {
+                  await clipboard.copy(item.text);
+                  setFeedback('Скопировано');
+                }
+              })} accessibilityHint={item.kind === 'file' ? 'Открывает сохранение файла' : 'Копирует текст'}>
                 <Text style={styles.meta}>{item.source_device_id === sync.session?.device_id ? 'Отправлено' : 'Получено'}</Text>
-                <Text style={styles.text} numberOfLines={6}>{item.text}</Text>
+                <Text style={styles.text} numberOfLines={6}>{item.kind === 'file' ? item.file_name : item.text}</Text>
+                {item.kind === 'file' && <Text style={styles.meta}>{formatSize(item.file_size)} · Скачать</Text>}
               </Pressable>
             )}
           />
@@ -233,4 +318,5 @@ const styles = StyleSheet.create({
   paste: { width: '100%', height: 44 },
   scanner: { flex: 1, gap: 8 },
   camera: { flex: 1, maxHeight: 420, backgroundColor: '#15263b' },
+  fileButtons: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
 });

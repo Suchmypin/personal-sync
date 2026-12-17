@@ -1,5 +1,8 @@
+mod files;
+
 use std::{
     convert::Infallible,
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -20,7 +23,7 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
@@ -31,11 +34,12 @@ const MAX_TEXT: usize = 256 * 1024;
 #[derive(Clone)]
 struct App {
     db: PgPool,
+    files_dir: PathBuf,
     changes: broadcast::Sender<()>,
     pair_attempts: Arc<Mutex<(Instant, usize)>>,
 }
 
-pub(crate) fn router(db: PgPool) -> Router {
+pub(crate) fn router(db: PgPool, files_dir: PathBuf) -> Router {
     let (changes, _) = broadcast::channel(32);
     Router::new()
         .route(
@@ -48,6 +52,7 @@ pub(crate) fn router(db: PgPool) -> Router {
         )
         .route("/v1/changes", get(changes_page))
         .route("/v1/events", get(events))
+        .route("/v1/files/{id}", get(files::download).put(files::upload))
         .layer(middleware::map_response(|mut response: Response| async {
             response.headers_mut().insert(
                 header::CACHE_CONTROL,
@@ -57,6 +62,7 @@ pub(crate) fn router(db: PgPool) -> Router {
         }))
         .with_state(App {
             db,
+            files_dir,
             changes,
             pair_attempts: Arc::new(Mutex::new((Instant::now(), 0))),
         })
@@ -199,6 +205,20 @@ struct TextEntry {
     entry: Entry,
 }
 
+async fn append_event(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<(), sqlx::Error> {
+    let cursor: i64 = sqlx::query_scalar(
+        "UPDATE feed_state SET cursor = cursor + 1 WHERE singleton RETURNING cursor",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    sqlx::query("INSERT INTO feed_events (cursor, entry_id) VALUES ($1, $2)")
+        .bind(cursor)
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 async fn create(
     State(app): State<App>,
     headers: HeaderMap,
@@ -224,24 +244,16 @@ async fn create(
     .await?;
 
     let (status, entry) = if let Some(entry) = entry {
-        let cursor: i64 = sqlx::query_scalar(
-            "UPDATE feed_state SET cursor = cursor + 1 WHERE singleton RETURNING cursor",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        sqlx::query("INSERT INTO feed_events (cursor, entry_id) VALUES ($1, $2)")
-            .bind(cursor)
-            .bind(entry.id)
-            .execute(&mut *tx)
-            .await?;
+        append_event(&mut tx, entry.id).await?;
         (StatusCode::CREATED, entry)
     } else {
         let entry: Entry = sqlx::query_as(
-            "SELECT id, source_device_id, text, created_at FROM entries WHERE id = $1",
+            "SELECT id, source_device_id, text, created_at FROM entries WHERE id = $1 AND kind = 'text'",
         )
         .bind(new.id)
-        .fetch_one(&mut *tx)
-        .await?;
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(ApiError(StatusCode::CONFLICT, "entry_conflict"))?;
         if entry.source_device_id != device || entry.text != new.text {
             return Err(ApiError(StatusCode::CONFLICT, "entry_conflict"));
         }
@@ -264,13 +276,18 @@ async fn create(
 struct ChangesQuery {
     after: Option<String>,
     limit: Option<i64>,
+    include_files: Option<bool>,
 }
 
 #[derive(FromRow)]
 struct StoredEvent {
     cursor: i64,
-    #[sqlx(flatten)]
-    entry: Entry,
+    id: Uuid,
+    source_device_id: Uuid,
+    created_at: DateTime<Utc>,
+    text: Option<String>,
+    file_name: Option<String>,
+    file_size: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -278,9 +295,53 @@ struct FeedEvent {
     cursor: String,
     #[serde(rename = "type")]
     event_type: &'static str,
-    entry: TextEntry,
+    entry: FeedEntry,
 }
 
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum FeedEntry {
+    Text(Entry),
+    File(files::FileEntry),
+}
+
+impl StoredEvent {
+    fn into_event(self) -> Result<FeedEvent, ApiError> {
+        let Self {
+            cursor,
+            id,
+            source_device_id,
+            created_at,
+            text,
+            file_name,
+            file_size,
+        } = self;
+        let entry = if let Some(text) = text {
+            FeedEntry::Text(Entry {
+                id,
+                source_device_id,
+                text,
+                created_at,
+            })
+        } else {
+            let (Some(file_name), Some(file_size)) = (file_name, file_size) else {
+                return Err(ApiError(StatusCode::INTERNAL_SERVER_ERROR, "invalid_entry"));
+            };
+            FeedEntry::File(files::FileEntry {
+                id,
+                source_device_id,
+                created_at,
+                file_name,
+                file_size,
+            })
+        };
+        Ok(FeedEvent {
+            cursor: cursor.to_string(),
+            event_type: "entry.created",
+            entry,
+        })
+    }
+}
 #[derive(Serialize)]
 struct ChangesPage {
     events: Vec<FeedEvent>,
@@ -307,27 +368,21 @@ async fn changes_page(
         .parse::<i64>()
         .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid_cursor"))?;
     let recent: Vec<StoredEvent> = sqlx::query_as(
-        "SELECT f.cursor, e.id, e.source_device_id, e.text, e.created_at
+        "SELECT f.cursor, e.id, e.source_device_id, e.text, e.created_at, e.file_name, e.file_size
          FROM feed_events f JOIN entries e ON e.id = f.entry_id
-         WHERE f.cursor > $1 ORDER BY f.cursor LIMIT $2",
+         WHERE f.cursor > $1 AND ($3 OR e.kind = 'text') ORDER BY f.cursor LIMIT $2",
     )
     .bind(cursor)
     .bind(limit + 1)
+    .bind(query.include_files.unwrap_or(false))
     .fetch_all(&app.db)
     .await?;
     let has_more = recent.len() > limit as usize;
     let events: Vec<FeedEvent> = recent
         .into_iter()
         .take(limit as usize)
-        .map(|row| FeedEvent {
-            cursor: row.cursor.to_string(),
-            event_type: "entry.created",
-            entry: TextEntry {
-                kind: "text",
-                entry: row.entry,
-            },
-        })
-        .collect();
+        .map(StoredEvent::into_event)
+        .collect::<Result<_, _>>()?;
     let next_cursor = events
         .last()
         .map_or_else(|| cursor.to_string(), |event| event.cursor.clone());

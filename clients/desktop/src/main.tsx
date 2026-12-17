@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { fetch } from '@tauri-apps/plugin-http';
-import { makeStorage, message, Sync } from '../../../shared/sync';
+import { formatSize, makeStorage, message, Sync } from '../../../shared/sync';
+import { ClipboardSync } from '../../../shared/clipboard';
 import './style.css';
 
 const sync = new Sync(makeStorage(
@@ -12,6 +13,13 @@ const sync = new Sync(makeStorage(
   (key) => invoke<string | null>('cache_read', { key }),
   (key, value) => invoke<void>('cache_write', { key, value }),
 ), (url, options) => fetch(url, { ...options, maxRedirections: 0 }), () => crypto.randomUUID());
+const clipboard = new ClipboardSync(
+  () => invoke<string>('clipboard_read'),
+  (text) => invoke<void>('clipboard_write', { text }),
+  (text) => sync.send(text),
+  () => !!sync.session,
+);
+const clipboardPreference = 'personal-sync-auto-clipboard';
 
 function App() {
   const [, update] = useReducer((current: number) => current + 1, 0);
@@ -20,6 +28,9 @@ function App() {
   const [server, setServer] = useState('');
   const [code, setCode] = useState('');
   const [name, setName] = useState('Linux');
+  const [autoClipboard, setAutoClipboard] = useState(
+    () => localStorage.getItem(clipboardPreference) === 'on',
+  );
 
   function run(work: () => Promise<void>) {
     setFeedback('');
@@ -35,24 +46,33 @@ function App() {
 
   async function copy(text = sync.latest?.text) {
     if (!text) return;
-    await invoke('clipboard_write', { text });
+    await clipboard.copy(text);
     setFeedback('Скопировано');
   }
 
   useEffect(() => {
     sync.onUpdate = update;
-    void sync.load().then(() => sync.start()).catch((error: unknown) => setFeedback(message(error)))
+    sync.onIncoming = ({ text }) => void clipboard.copy(text, true).catch(() => {});
+    void sync.load().then(async () => {
+      sync.start();
+      await clipboard.setEnabled(localStorage.getItem(clipboardPreference) === 'on');
+    }).catch((error: unknown) => setFeedback(message(error)))
       .finally(() => setBusy(false));
     const unlisten = listen<string>('clipboard-action', ({ payload }) => {
       if (payload === 'send') run(send);
       if (payload === 'copy') run(() => copy());
     });
+    const watchClipboard = listen('clipboard-changed', () => {
+      void clipboard.check().catch(() => {});
+    });
     const timer = setInterval(() => sync.refresh(), 15_000);
     return () => {
       void unlisten.then((unsubscribe) => unsubscribe());
+      void watchClipboard.then((unsubscribe) => unsubscribe());
       clearInterval(timer);
       sync.stop();
       sync.onUpdate = () => {};
+      sync.onIncoming = () => {};
     };
   }, []);
 
@@ -63,6 +83,7 @@ function App() {
       try {
         await sync.pair(server, code, name, 'linux');
         setCode('');
+        await clipboard.check();
         sync.start();
       } finally {
         setBusy(false);
@@ -80,6 +101,15 @@ function App() {
             <button onClick={() => run(send)}>Отправить из буфера</button>
             <button className="secondary" disabled={!sync.latest} onClick={() => run(() => copy())}>Скопировать полученное</button>
           </div>
+          <label className="toggle">
+            <input type="checkbox" checked={autoClipboard} onChange={(event) => {
+              const enabled = event.target.checked;
+              localStorage.setItem(clipboardPreference, enabled ? 'on' : 'off');
+              setAutoClipboard(enabled);
+              run(() => clipboard.setEnabled(enabled));
+            }} />
+            Автоматический буфер
+          </label>
           {sync.cache.pending.filter((item) => item.error).map((item) => (
             <div className="actions" key={item.id}>
               <span className="error">{item.error}</span>
@@ -92,9 +122,16 @@ function App() {
               <article key={entry.id}>
                 <header>
                   <span>{entry.source_device_id === sync.session?.device_id ? 'Отправлено' : 'Получено'}</span>
-                  <button className="secondary" onClick={() => run(() => copy(entry.text))}>Скопировать</button>
+                  {entry.kind === 'file' ? (
+                    <button className="secondary" onClick={() => run(async () => {
+                      if (await invoke<boolean>('download_file', { id: entry.id, name: entry.file_name, size: entry.file_size })) {
+                        setFeedback('Файл сохранён');
+                      }
+                    })}>Скачать</button>
+                  ) : <button className="secondary" onClick={() => run(() => copy(entry.text))}>Скопировать</button>}
                 </header>
-                <div className="entry-text">{entry.text}</div>
+                <div className="entry-text">{entry.kind === 'file' ? entry.file_name : entry.text}</div>
+                {entry.kind === 'file' && <small>{formatSize(entry.file_size)}</small>}
               </article>
             ))}
           </section>
@@ -107,7 +144,10 @@ function App() {
                 setFeedback('Не удалось подключить горячие клавиши. Команды доступны в трее.');
               }
             })}>Настроить горячие клавиши</button>
-            <button className="secondary" onClick={() => run(() => sync.disconnect())}>Выйти из подключения</button>
+            <button className="secondary" onClick={() => run(async () => {
+              await sync.disconnect();
+              clipboard.resetBaseline();
+            })}>Выйти из подключения</button>
           </footer>
         </>
       ) : (

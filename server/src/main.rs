@@ -1,7 +1,7 @@
 mod admin;
 mod api;
 
-use std::{net::SocketAddr, path::PathBuf};
+use std::{net::SocketAddr, os::unix::fs::PermissionsExt, path::PathBuf};
 
 use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -31,6 +31,8 @@ enum Command {
         admin_listen: Option<SocketAddr>,
         #[arg(long, requires = "admin_listen")]
         pairing_url: Option<Url>,
+        #[arg(long, default_value = "data/files")]
+        files_dir: PathBuf,
     },
     Pair,
     Devices,
@@ -61,15 +63,23 @@ async fn issue_pairing(db: &PgPool) -> Result<(String, DateTime<Utc>)> {
     Ok((code, expires_at))
 }
 
-async fn serve_app(db: PgPool, listen: SocketAddr, unix_socket: Option<PathBuf>) -> Result<()> {
+async fn serve_app(
+    db: PgPool,
+    listen: SocketAddr,
+    unix_socket: Option<PathBuf>,
+    files_dir: PathBuf,
+) -> Result<()> {
+    tokio::fs::create_dir_all(&files_dir).await?;
+    tokio::fs::set_permissions(&files_dir, std::fs::Permissions::from_mode(0o700)).await?;
+    let app = api::router(db, files_dir);
     if let Some(path) = unix_socket {
         let listener = tokio::net::UnixListener::bind(&path)?;
         eprintln!("Personal Sync: {}", path.display());
-        axum::serve(listener, api::router(db)).await?;
+        axum::serve(listener, app).await?;
     } else {
         let listener = tokio::net::TcpListener::bind(listen).await?;
         eprintln!("Personal Sync: {}", listener.local_addr()?);
-        axum::serve(listener, api::router(db)).await?;
+        axum::serve(listener, app).await?;
     }
     Ok(())
 }
@@ -90,12 +100,13 @@ async fn main() -> Result<()> {
             unix_socket,
             admin_listen,
             pairing_url,
+            files_dir,
         } => {
             if let (Some(address), Some(url)) = (admin_listen, pairing_url) {
                 let panel = admin::serve(db.clone(), address, url);
-                tokio::try_join!(serve_app(db, listen, unix_socket), panel)?;
+                tokio::try_join!(serve_app(db, listen, unix_socket, files_dir), panel)?;
             } else {
-                serve_app(db, listen, unix_socket).await?;
+                serve_app(db, listen, unix_socket, files_dir).await?;
             }
         }
         Command::Pair => {

@@ -1,15 +1,18 @@
 export type Platform = 'android' | 'ios' | 'linux';
 export type Session = { url: string; device_id: string; token: string };
-export type Entry = {
+type EntryBase = {
   id: string;
   source_device_id: string;
-  kind: 'text';
-  text: string;
   created_at: string;
 };
+export type TextEntry = EntryBase & { kind: 'text'; text: string };
+export type FileEntry = EntryBase & { kind: 'file'; file_name: string; file_size: number };
+export type Entry = TextEntry | FileEntry;
 
-type Pending = { id: string; text: string; error?: string };
-type Cache = { cursor: string; entries: Entry[]; pending: Pending[] };
+type PendingText = { id: string; text: string; error?: string };
+export type PendingFile = { id: string; name: string; uri: string; error?: string };
+type Pending = PendingText | PendingFile;
+type Cache = { cursor: string; entries: Entry[]; pending: Pending[]; withFiles?: true };
 type Page = {
   events: { entry: Entry }[];
   next_cursor: string;
@@ -26,7 +29,12 @@ export type Storage = {
 type Transport = (url: string, options: RequestInit) => Promise<Response>;
 class InvalidServerUrl extends Error {}
 
-const empty = (): Cache => ({ cursor: '0', entries: [], pending: [] });
+const empty = (): Cache => ({ cursor: '0', entries: [], pending: [], withFiles: true });
+
+export const MAX_FILE_BYTES = 64 * 1024 * 1024;
+export const formatSize = (size: number) => size >= 1024 * 1024
+  ? `${(size / (1024 * 1024)).toFixed(1)} МиБ`
+  : size >= 1024 ? `${(size / 1024).toFixed(1)} КиБ` : `${size} Б`;
 
 class HttpError extends Error {
   constructor(readonly status: number, readonly code: string) {
@@ -39,7 +47,7 @@ export function message(error: unknown): string {
   if (error instanceof HttpError) {
     if (error.status === 401) return 'Подключение отозвано. Подключи устройство заново.';
     if (error.status === 403) return 'Код неверный, просрочен или уже использован.';
-    if (error.status === 413) return 'Текст занимает больше 256 КиБ.';
+    if (error.status === 413) return error.code === 'file_too_large' ? 'Файл превышает 64 МиБ.' : 'Текст занимает больше 256 КиБ.';
     if (error.status === 429) return 'Слишком много попыток. Попробуй через минуту.';
     if (error.status === 409) return 'Идентификатор записи уже занят.';
     if (error.status === 400) return 'Проверь введённые данные или содержимое буфера.';
@@ -68,20 +76,27 @@ export class Sync {
   cache = empty();
   status = '';
   onUpdate = () => {};
+  onIncoming = (entry: TextEntry) => { void entry; };
   private queue: Promise<unknown> = Promise.resolve();
   private streaming?: AbortController;
   private refreshQueued = false;
   private refreshAgain = false;
+  private synchronized = false;
 
   constructor(
     private storage: Storage,
     private transport: Transport,
     private newId: () => string,
     private lanHost?: string,
+    private localFiles?: {
+      body(file: PendingFile): Promise<BodyInit | null>;
+      release(file: PendingFile): void;
+    },
   ) {}
 
   get latest() {
-    return this.cache.entries.find((entry) => entry.source_device_id !== this.session?.device_id);
+    return this.cache.entries.find((entry): entry is TextEntry =>
+      entry.kind === 'text' && entry.source_device_id !== this.session?.device_id);
   }
 
   private exclusive<T>(work: () => Promise<T>): Promise<T> {
@@ -117,7 +132,8 @@ export class Sync {
   async load() {
     const session = await this.storage.loadSession();
     if (session) {
-      this.cache = await this.storage.loadCache(session.device_id) ?? empty();
+      const saved = await this.storage.loadCache(session.device_id);
+      this.cache = saved?.withFiles ? saved : { ...empty(), pending: saved?.pending ?? [] };
       this.session = session;
     }
     this.onUpdate();
@@ -133,6 +149,7 @@ export class Sync {
       await this.storage.saveSession(session);
       this.session = session;
       this.cache = empty();
+      this.synchronized = false;
       this.status = 'Устройство подключено';
       this.onUpdate();
     });
@@ -144,6 +161,7 @@ export class Sync {
       await this.storage.saveSession(null);
       this.session = null;
       this.cache = empty();
+      this.synchronized = false;
       this.status = '';
       this.onUpdate();
     });
@@ -158,12 +176,50 @@ export class Sync {
     }).then(() => this.refresh());
   }
 
+  sendFiles(files: PendingFile[]) {
+    return this.exclusive(async () => {
+      if (!this.session || files.length === 0) return;
+      await this.save({ ...this.cache, pending: [...this.cache.pending, ...files] });
+      this.status = 'В очереди на отправку';
+      this.onUpdate();
+    }).then(() => this.refresh());
+  }
+
+  private async upload(session: Session, file: PendingFile) {
+    const body = await this.localFiles?.body(file);
+    if (!body) return 'Локальная копия файла недоступна.';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 120_000);
+    try {
+      const response = await this.transport(`${session.url}/v1/files/${file.id}`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${session.token}`,
+          'Content-Type': 'application/octet-stream',
+          'X-File-Name': encodeURIComponent(file.name),
+        },
+        signal: controller.signal,
+        body,
+        redirect: 'error',
+      });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => ({}));
+        throw new HttpError(response.status, failure.code ?? 'file_too_large');
+      }
+      await response.text();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   dismissFailed(id: string) {
     return this.exclusive(async () => {
+      const discarded = this.cache.pending.find((item) => item.id === id && item.error);
       await this.save({
         ...this.cache,
         pending: this.cache.pending.filter((item) => item.id !== id || !item.error),
       });
+      if (discarded && 'uri' in discarded) this.localFiles?.release(discarded);
     });
   }
 
@@ -189,7 +245,11 @@ export class Sync {
           if (pending.error) continue;
           let error: string | undefined;
           try {
-            await this.request('/v1/entries', session, { id: pending.id, kind: 'text', text: pending.text });
+            if ('uri' in pending) {
+              error = await this.upload(session, pending);
+            } else {
+              await this.request('/v1/entries', session, { id: pending.id, kind: 'text', text: pending.text });
+            }
           } catch (failure) {
             if (!(failure instanceof HttpError) || ![400, 409, 413].includes(failure.status)) throw failure;
             error = message(failure);
@@ -199,16 +259,22 @@ export class Sync {
             pending: this.cache.pending.flatMap((item) =>
               item.id !== pending.id ? [item] : error ? [{ ...item, error }] : []),
           });
+          if (!error && 'uri' in pending) this.localFiles?.release(pending);
         }
+        let incoming: TextEntry | undefined;
         let more = true;
         while (more) {
-          const page = await this.request<Page>(`/v1/changes?after=${this.cache.cursor}`, session);
+          const page = await this.request<Page>(`/v1/changes?include_files=true&after=${this.cache.cursor}`, session);
           if (page.events.length) {
             const entries = page.events.map((event) => event.entry).reverse();
             await this.save({ ...this.cache, cursor: page.next_cursor, entries: [...entries, ...this.cache.entries].slice(0, 200) });
+            incoming = entries.find((entry): entry is TextEntry =>
+              entry.kind === 'text' && entry.source_device_id !== session.device_id) ?? incoming;
           }
           more = page.has_more;
         }
+        if (incoming && this.synchronized) this.onIncoming(incoming);
+        this.synchronized = true;
         this.status = 'Синхронизировано';
       } catch (error) {
         this.status = message(error);

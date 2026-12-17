@@ -10,8 +10,13 @@ tauri-build = { version = "2", features = [] }
 ashpd = { version = "0.13", default-features = false, features = ["tokio", "global_shortcuts"] }
 futures-util = "0.3"
 rusqlite = "0.40"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 serde_json = "1"
 tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
 tauri-plugin-http = "2"
 tauri-plugin-single-instance = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util"] }
+uuid = "1"
 zbus = "5"

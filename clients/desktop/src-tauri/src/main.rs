@@ -9,6 +9,9 @@ use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
 use futures_util::{FutureExt, StreamExt};
 use rusqlite::{Connection, OptionalExtension, params};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent, menu::MenuBuilder, tray::TrayIconBuilder};
+use tauri_plugin_dialog::DialogExt;
+use tokio::io::AsyncWriteExt;
+use uuid::Uuid;
 
 const SERVICE: &str = "app.personalsync.desktop";
 
@@ -48,6 +51,80 @@ async fn klipper(bus: &zbus::Connection) -> Result<zbus::Proxy<'_>, String> {
 
 fn to_error(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+async fn watch_clipboard(app: AppHandle) -> Result<(), String> {
+    let bus = zbus::Connection::session().await.map_err(to_error)?;
+    let proxy = klipper(&bus).await?;
+    let mut changes = proxy
+        .receive_signal("clipboardHistoryUpdated")
+        .await
+        .map_err(to_error)?;
+    while changes.next().await.is_some() {
+        let _ = app.emit("clipboard-changed", ());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn download_file(
+    app: AppHandle,
+    id: String,
+    name: String,
+    size: u64,
+) -> Result<bool, String> {
+    let id = Uuid::parse_str(&id).map_err(to_error)?;
+    if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." {
+        return Err("Недопустимое имя файла".into());
+    }
+    let session = session_read().await?.ok_or("Устройство не подключено")?;
+    let credentials: serde_json::Value = serde_json::from_str(&session).map_err(to_error)?;
+    let address = credentials["url"]
+        .as_str()
+        .ok_or("Адрес сервера отсутствует")?;
+    let token = credentials["token"].as_str().ok_or("Токен отсутствует")?;
+    let url = reqwest::Url::parse(&format!("{address}/v1/files/{id}")).map_err(to_error)?;
+    let local = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    if url.scheme() != "https" && !(local && url.scheme() == "http") {
+        return Err("Недопустимый адрес сервера".into());
+    }
+    let Some(destination) = app.dialog().file().set_file_name(name).blocking_save_file() else {
+        return Ok(false);
+    };
+    let destination = destination.into_path().map_err(to_error)?;
+    let parent = destination.parent().ok_or("Недопустимый путь")?;
+    let temporary = tempfile::NamedTempFile::new_in(parent).map_err(to_error)?;
+    let mut writer = tokio::fs::File::from_std(temporary.reopen().map_err(to_error)?);
+    let mut response = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(to_error)?
+        .get(url)
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(to_error)?
+        .error_for_status()
+        .map_err(to_error)?;
+    if !response.status().is_success() {
+        return Err("Сервер не вернул файл".into());
+    }
+    let mut written = 0;
+    while let Some(chunk) = response.chunk().await.map_err(to_error)? {
+        written += chunk.len() as u64;
+        if written > size {
+            return Err("Размер файла не совпадает с записью в ленте".into());
+        }
+        writer.write_all(&chunk).await.map_err(to_error)?;
+    }
+    if written != size {
+        return Err("Загрузка файла прервалась".into());
+    }
+    writer.sync_all().await.map_err(to_error)?;
+    drop(writer);
+    temporary.persist(destination).map_err(to_error)?;
+    Ok(true)
 }
 
 fn secret_tool(action: &str) -> Command {
@@ -207,6 +284,7 @@ fn show(app: &AppHandle) {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_http::init())
         .manage(AtomicBool::new(false))
         .invoke_handler(tauri::generate_handler![
@@ -216,9 +294,16 @@ fn main() {
             session_write,
             cache_read,
             cache_write,
-            enable_shortcuts
+            enable_shortcuts,
+            download_file
         ])
         .setup(|app| {
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = watch_clipboard(handle).await {
+                    eprintln!("Не удалось подписаться на изменения Klipper: {error}");
+                }
+            });
             let menu = MenuBuilder::new(app)
                 .text("open", "Открыть")
                 .text("send", "Отправить из буфера")

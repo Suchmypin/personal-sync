@@ -16,6 +16,7 @@ button { border: 0; padding: 9px 12px; border-radius: 8px; background: #174ea6; 
 button:disabled { opacity: .45; cursor: default; }
 button.secondary { background: #e5ebf5; color: #173960; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.toggle { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
 article { background: #fff; padding: 10px 12px; border-radius: 8px; margin: 8px 0; }
 article header { display: flex; align-items: center; justify-content: space-between; color: #47576e; font-size: .85rem; margin-bottom: 6px; }
 .entry-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
