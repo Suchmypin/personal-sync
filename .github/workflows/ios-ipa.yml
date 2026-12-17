@@ -56,6 +56,7 @@ jobs:
           test -s "$app/main.jsbundle"
           binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
           version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")
+          test "$(/usr/libexec/PlistBuddy -c 'Print NSAppTransportSecurity:NSAllowsArbitraryLoads' "$app/Info.plist")" = false
           xcrun lipo -archs "$app/$binary" | grep -qw arm64
           extension="$app/PlugIns/PersonalSyncShare.appex"
           test -s "$extension/Info.plist"

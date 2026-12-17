@@ -8,14 +8,5 @@ module.exports = ({ config }) => {
     || (octets[0] === '192' && octets[1] === '168')
     || (octets[0] === '172' && Number(octets[1]) >= 16 && Number(octets[1]) <= 31);
   if (!ipv4 || !local) throw new Error('LAN host must be a private IPv4 address');
-  return {
-    ...config,
-    ios: {
-      ...config.ios,
-      infoPlist: {
-        ...config.ios?.infoPlist,
-        NSLocalNetworkUsageDescription: 'LocalSync подключается к твоему хранилищу в домашней сети.',
-      },
-    },
-  };
+  return config;
 };

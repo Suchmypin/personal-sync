@@ -10,8 +10,14 @@
     "version": "0.1.11",
     "ios": {
       "bundleIdentifier": "app.personalsync.mobile",
-      "buildNumber": "13",
-      "userInterfaceStyle": "automatic"
+      "buildNumber": "14",
+      "userInterfaceStyle": "automatic",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "LocalSync подключается к твоему хранилищу в домашней сети.",
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false
+        }
+      }
     },
     "android": {
       "package": "app.personalsync.mobile"
