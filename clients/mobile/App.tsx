@@ -7,7 +7,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
-import { Check, ClipboardPlus, Copy, FileText, Images, Paperclip, Settings, Share } from 'lucide-react-native';
+import { Check, ClipboardPlus, Copy, Download, FileText, Images, LogOut, Paperclip, Settings } from 'lucide-react-native';
 import { formatSize, makeStorage, message, Sync, type Entry, type FileEntry, type Session } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
 import { chooseDocuments, choosePhotos, loadAttachment, localFiles, openAttachment, reserveFiles } from './files';
@@ -120,7 +120,7 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, onPr
           </Pressable>}
           <Pressable style={styles.cardIcon} accessibilityRole="button"
             accessibilityLabel="Поделиться файлом или сохранить" onPress={() => onPress(entry, 'share')}>
-            <Share size={19} color={muted} />
+            <Download size={19} color={muted} />
           </Pressable>
         </>
       ))}
@@ -406,32 +406,39 @@ function Screen() {
             <SafeAreaView style={styles.settingsSheet}>
               <View style={styles.settingsHeader}>
                 <Text accessibilityRole="header" style={styles.sheetHeading}>Настройки</Text>
-                <NativeButton title="Готово" onPress={() => setSheet(null)} />
+                <NativeButton title="Готово" color={accent} onPress={() => setSheet(null)} />
               </View>
               <ScrollView contentContainerStyle={styles.settingsContent} alwaysBounceVertical={false}>
                 {!connected && !!sync.status && <Text style={styles.errorText}>{sync.status}</Text>}
-                <View style={styles.settingsRow}>
-                  <Text style={styles.settingsLabel}>Автоматический буфер</Text>
-                  <Switch accessibilityLabel="Автоматический буфер" value={autoClipboard}
+                <View style={styles.settingsCard}>
+                  <View style={styles.settingsRow}>
+                    <View style={styles.settingIcon}><ClipboardPlus size={19} color={accent} /></View>
+                    <Text style={styles.settingsLabel}>Автоматический буфер</Text>
+                    <Switch accessibilityLabel="Автоматический буфер" value={autoClipboard}
+                    trackColor={{ true: accent }}
                     onValueChange={(enabled) => action(async () => {
                       await SecureStore.setItemAsync(clipboardPreference, enabled ? 'on' : 'off');
                       setAutoClipboard(enabled);
                       await clipboard.setEnabled(enabled);
                       if (enabled) sync.refresh();
                     })} />
+                  </View>
+                  <Text style={styles.settingsDescription}>{Platform.OS === 'ios'
+                    ? 'Входящий текст попадает в буфер, когда открываешь приложение.'
+                    : 'Буфер синхронизируется, пока приложение открыто.'}</Text>
                 </View>
-                <Text style={styles.meta}>{Platform.OS === 'ios'
-                  ? 'Входящий текст попадает в буфер, когда открываешь приложение.'
-                  : 'Буфер синхронизируется, пока приложение открыто.'}</Text>
                 {Platform.OS === 'ios' && !shareSessionReady && (
                   <Text style={styles.error}>Подпись iOS не дала меню «Поделиться» доступ к подключению.</Text>
                 )}
-                <View style={styles.settingsRow}>
-                  <NativeButton title="Выйти из подключения" color="#982b2b" onPress={() => action(async () => {
+                <Pressable accessibilityRole="button"
+                  style={({ pressed }) => [styles.settingsRow, styles.settingsCard, pressed && styles.entryPressed]}
+                  onPress={() => action(async () => {
                     await sync.disconnect();
                     setSheet(null);
-                  })} />
-                </View>
+                  })}>
+                  <View style={styles.settingIcon}><LogOut size={18} color="#982b2b" /></View>
+                  <Text style={[styles.settingsLabel, styles.errorText]}>Выйти из подключения</Text>
+                </Pressable>
               </ScrollView>
             </SafeAreaView>
           </Modal>
@@ -525,10 +532,13 @@ const styles = StyleSheet.create({
   attachmentOptions: { flexDirection: 'row', gap: 8, marginBottom: 12 },
   notice: { position: 'absolute', bottom: '100%', alignSelf: 'center', zIndex: 2, maxWidth: '96%', borderRadius: 14, paddingVertical: 9, paddingHorizontal: 15, backgroundColor: '#22354f' },
   noticeText: { color: '#fff', fontSize: 14, textAlign: 'center' },
-  settingsSheet: { flex: 1, backgroundColor: '#f2f2f7' },
-  settingsHeader: { minHeight: 55, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20 },
-  settingsContent: { padding: 20, gap: 12 },
-  settingsRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, backgroundColor: '#fff' },
+  settingsSheet: { flex: 1, backgroundColor: '#f1f4f9' },
+  settingsHeader: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, backgroundColor: '#fff', borderBottomLeftRadius: 22, borderBottomRightRadius: 22 },
+  settingsContent: { padding: 14, gap: 10 },
+  settingsCard: { backgroundColor: '#fff', borderRadius: 15 },
+  settingsRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  settingIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: '#edf2fa', borderRadius: 10 },
+  settingsDescription: { color: muted, fontSize: 13, paddingHorizontal: 12, paddingBottom: 12 },
   settingsLabel: { flex: 1, color: '#15263b', fontSize: 16 },
   sheetHeading: { color: '#15263b', fontSize: 22, fontWeight: '700' },
 });

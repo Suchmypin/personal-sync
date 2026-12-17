@@ -1,8 +1,11 @@
 import Foundation
 import ImageIO
+import OSLog
 import Security
 import UIKit
 import UniformTypeIdentifiers
+
+private let launchLog = Logger(subsystem: "app.personalsync.mobile", category: "ShareLaunch")
 
 private let maxBytes = 64 * 1024 * 1024
 
@@ -84,39 +87,47 @@ final class FileShareController: UIViewController {
     private var items: [SharedItem] = []
     private var progress: Task<Void, Never>?
     private var didPrepare = false
+    private var photoPreview: Progress?
+    private var photo: UIImage?
+    private let accent = UIColor(red: 0.09, green: 0.31, blue: 0.65, alpha: 1)
+    private let surface = UIColor(red: 0.945, green: 0.957, blue: 0.976, alpha: 1)
+    private let ink = UIColor(red: 0.08, green: 0.15, blue: 0.23, alpha: 1)
+    private let muted = UIColor(red: 0.32, green: 0.38, blue: 0.47, alpha: 1)
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        preferredContentSize = CGSize(width: 380, height: 480)
-        view.backgroundColor = .systemGroupedBackground
+        launchLog.notice("Share controller loaded")
+        view.backgroundColor = surface
         titleLabel.text = "LocalSync"
         titleLabel.font = .preferredFont(forTextStyle: .title2)
+        titleLabel.textColor = ink
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.numberOfLines = 0
         status.numberOfLines = 0
-        status.textColor = .secondaryLabel
+        status.textColor = muted
         status.font = .preferredFont(forTextStyle: .footnote)
         status.adjustsFontForContentSizeCategory = true
-        let accent = UIColor(red: 0.09, green: 0.31, blue: 0.65, alpha: 1)
         var sendStyle = UIButton.Configuration.filled()
         sendStyle.title = "Отправить"
-        sendStyle.image = UIImage(systemName: "arrow.up")
-        sendStyle.imagePadding = 8
-        sendStyle.cornerStyle = .large
+        sendStyle.cornerStyle = .fixed
+        sendStyle.background.cornerRadius = 12
         sendStyle.baseBackgroundColor = accent
         sendStyle.baseForegroundColor = .white
         sendStyle.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
         send.configuration = sendStyle
-        var cancelStyle = UIButton.Configuration.gray()
-        cancelStyle.title = "Закрыть"
-        cancelStyle.cornerStyle = .large
+        var cancelStyle = UIButton.Configuration.filled()
+        cancelStyle.title = "Отмена"
+        cancelStyle.cornerStyle = .fixed
+        cancelStyle.background.cornerRadius = 12
+        cancelStyle.baseBackgroundColor = UIColor(red: 0.90, green: 0.93, blue: 0.97, alpha: 1)
+        cancelStyle.baseForegroundColor = accent
         cancelStyle.contentInsets = sendStyle.contentInsets
         cancel.configuration = cancelStyle
         preview.axis = .vertical
         preview.spacing = 8
         preview.isLayoutMarginsRelativeArrangement = true
         preview.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
-        preview.backgroundColor = .secondarySystemGroupedBackground
+        preview.backgroundColor = .white
         preview.layer.cornerRadius = 14
         preview.isHidden = true
         indicator.progressTintColor = accent
@@ -158,29 +169,36 @@ final class FileShareController: UIViewController {
             footer.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
         ])
         send.isEnabled = false
-        status.text = "Подготавливаем вложения…"
-        activity.startAnimating()
+        status.text = "В личное хранилище"
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         guard !didPrepare else { return }
         didPrepare = true
-        guard Connection.load() != nil else {
-            activity.stopAnimating()
-            status.text = "Открой LocalSync и проверь подключение. Затем повтори отправку."
+        launchLog.notice("Share controller appeared")
+        let inputs = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
+        let providers = inputs.flatMap { $0.attachments ?? [] }
+        let text = inputs.compactMap { $0.attributedContentText?.string }.first
+        guard !providers.isEmpty || text?.isEmpty == false else {
+            status.text = "Нет текста или файлов для отправки."
             return
         }
-        prepare()
+        let labels = providers.map { provider in
+            provider.suggestedName ?? (provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) ? "Фото" : "Вложение")
+        }
+        renderPreview(labels: labels.isEmpty ? [text ?? "Текст"] : labels)
+        send.isEnabled = true
+        loadPhotoPreview(providers, labels: labels)
     }
 
-    private func renderPreview(photo: UIImage? = nil) {
+    private func renderPreview(labels: [String], photo: UIImage? = nil) {
         preview.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        preview.isHidden = items.isEmpty
+        preview.isHidden = labels.isEmpty
         if let photo {
             let image = UIImageView(image: photo)
             image.contentMode = .scaleAspectFit
-            image.backgroundColor = .tertiarySystemGroupedBackground
+            image.backgroundColor = surface
             image.clipsToBounds = true
             image.layer.cornerRadius = 10
             image.isAccessibilityElement = true
@@ -188,99 +206,63 @@ final class FileShareController: UIViewController {
             image.heightAnchor.constraint(equalToConstant: 188).isActive = true
             preview.addArrangedSubview(image)
         }
-        for item in items.prefix(3) {
+        for name in labels.prefix(3) {
             let label = UILabel()
             label.font = .preferredFont(forTextStyle: .subheadline)
+            label.textColor = ink
             label.adjustsFontForContentSizeCategory = true
             label.numberOfLines = 2
             label.lineBreakMode = .byTruncatingMiddle
-            let symbol: String
-            switch item {
-            case .file(let file):
-                symbol = "doc"
-                label.text = file.name
-            case .text(_, let value):
-                symbol = "text.alignleft"
-                label.text = value
-            }
-            let icon = UIImageView(image: UIImage(systemName: symbol))
-            icon.tintColor = .secondaryLabel
-            icon.contentMode = .scaleAspectFit
-            icon.widthAnchor.constraint(equalToConstant: 22).isActive = true
-            let row = UIStackView(arrangedSubviews: [icon, label])
-            row.alignment = .center
-            row.spacing = 10
-            preview.addArrangedSubview(row)
+            label.text = name
+            preview.addArrangedSubview(label)
         }
-        if items.count > 3 {
+        if labels.count > 3 {
             let more = UILabel()
             more.font = .preferredFont(forTextStyle: .footnote)
-            more.textColor = .secondaryLabel
-            more.text = "Ещё: \(items.count - 3)"
+            more.textColor = muted
+            more.text = "Ещё: \(labels.count - 3)"
             preview.addArrangedSubview(more)
         }
     }
 
-    private func prepare() {
-        activity.startAnimating()
-        progress = Task {
-            defer {
-                activity.stopAnimating()
-                progress = nil
-            }
-            do {
-                try await loadItems()
-                let photo = await firstPhotoPreview()
-                try Task.checkCancellation()
-                renderPreview(photo: photo)
-                status.text = "В личное хранилище"
-                send.isEnabled = true
-            } catch is CancellationError {
-                items.forEach { $0.removeTemporaryFile() }
-                items.removeAll()
-            } catch {
-                status.text = error.localizedDescription
-            }
-        }
-    }
-
-    private func firstPhotoPreview() async -> UIImage? {
-        guard let file = items.compactMap({ item -> Attachment? in
-            guard case .file(let file) = item,
-                  let type = UTType(filenameExtension: URL(fileURLWithPath: file.name).pathExtension),
-                  type.conforms(to: .image) else { return nil }
-            return file
-        }).first else { return nil }
-        let url = file.url
-        let thumbnail = await Task.detached(priority: .userInitiated) {
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil as CGImage? }
+    private func loadPhotoPreview(_ providers: [NSItemProvider], labels: [String]) {
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }),
+              let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }) else { return }
+        photoPreview = provider.loadFileRepresentation(forTypeIdentifier: type) { [weak self] url, _ in
+            guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: 700,
             ]
-            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-        }.value
-        return thumbnail.map { UIImage(cgImage: $0) }
+            guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.progress == nil else { return }
+                let image = UIImage(cgImage: thumbnail)
+                self.photo = image
+                self.renderPreview(labels: labels, photo: image)
+            }
+        }
     }
 
     @objc private func close() {
+        photoPreview?.cancel()
         progress?.cancel()
         items.forEach { $0.removeTemporaryFile() }
         extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
     }
 
     @objc private func startUpload() {
-        guard progress == nil, !items.isEmpty else { return }
+        guard progress == nil else { return }
+        photoPreview?.cancel()
         send.isEnabled = false
         activity.startAnimating()
         indicator.progress = 0
         indicator.isHidden = false
-        let total = items.count
         progress = Task {
             defer {
                 activity.stopAnimating()
-                send.isEnabled = !items.isEmpty && Connection.load() != nil && !send.isHidden
+                send.isEnabled = !send.isHidden
                 progress = nil
             }
             do {
@@ -288,6 +270,8 @@ final class FileShareController: UIViewController {
                     send.isHidden = true
                     throw ShareFailure("Открой LocalSync и проверь подключение.")
                 }
+                if items.isEmpty { try await loadItems() }
+                let total = items.count
                 while let item = items.first {
                     try Task.checkCancellation()
                     switch item {
@@ -308,7 +292,15 @@ final class FileShareController: UIViewController {
                 return
             } catch {
                 status.text = error.localizedDescription
-                renderPreview(photo: await firstPhotoPreview())
+                if !items.isEmpty {
+                    let labels = items.map { item in
+                        switch item {
+                        case .file(let attachment): return attachment.name
+                        case .text(_, let value): return value
+                        }
+                    }
+                    renderPreview(labels: labels, photo: photo)
+                }
                 indicator.isHidden = true
             }
         }
