@@ -1,0 +1,24 @@
+{
+  "name": "@personal-sync/mobile",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "expo": "~58.1.4",
+    "expo-clipboard": "~58.0.4",
+    "expo-crypto": "~58.0.0",
+    "expo-dev-client": "~58.0.0",
+    "expo-secure-store": "~58.0.0",
+    "expo-sqlite": "~58.0.0",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  }
+}

@@ -1,0 +1,75 @@
+name: iOS IPA for SideStore
+on:
+  workflow_dispatch:
+    inputs:
+      lan_host:
+        description: Optional private IPv4 address for a local test build
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      CI: '1'
+      EXPO_PUBLIC_PERSONAL_SYNC_LAN_HOST: ${{ inputs.lan_host }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Configure Expo native project
+        working-directory: clients/mobile
+        run: |
+          npx expo prebuild --platform ios --no-install
+          pod install --project-directory=ios
+      - name: Build unsigned release app
+        working-directory: clients/mobile
+        shell: bash
+        run: |
+          shopt -s nullglob
+          projects=(ios/*.xcodeproj)
+          test "${#projects[@]}" -eq 1
+          scheme=$(basename "${projects[0]}" .xcodeproj)
+          xcodebuild \
+            -workspace "ios/$scheme.xcworkspace" -scheme "$scheme" \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/personal-sync-ios" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > "$RUNNER_TEMP/personal-sync-xcode.log" 2>&1 || {
+              tail -n 180 "$RUNNER_TEMP/personal-sync-xcode.log"
+              exit 1
+            }
+      - name: Package and verify IPA
+        shell: bash
+        run: |
+          shopt -s nullglob
+          apps=("$RUNNER_TEMP/personal-sync-ios/Build/Products/Release-iphoneos/"*.app)
+          test "${#apps[@]}" -eq 1
+          app="${apps[0]}"
+          test -s "$app/main.jsbundle"
+          binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
+          xcrun lipo -archs "$app/$binary" | grep -qw arm64
+          mkdir -p "$RUNNER_TEMP/personal-sync-ipa/Payload"
+          ditto "$app" "$RUNNER_TEMP/personal-sync-ipa/Payload/$(basename "$app")"
+          cd "$RUNNER_TEMP/personal-sync-ipa"
+          zip -qry -y PersonalSync-0.1.0.ipa Payload
+          unzip -tq PersonalSync-0.1.0.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PersonalSync-0.1.0-unsigned-ipa
+          path: ${{ runner.temp }}/personal-sync-ipa/PersonalSync-0.1.0.ipa
+          if-no-files-found: error
+      - name: Retain build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: personal-sync-xcode-log
+          path: ${{ runner.temp }}/personal-sync-xcode.log
+          if-no-files-found: ignore

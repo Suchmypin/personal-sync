@@ -1,0 +1,5 @@
+{
+  "name": "personal-sync",
+  "private": true,
+  "workspaces": ["clients/mobile", "clients/desktop"]
+}

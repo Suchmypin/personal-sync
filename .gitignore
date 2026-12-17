@@ -1,0 +1,7 @@
+target/
+node_modules/
+dist/
+.expo/
+.env
+*.local
+clients/desktop/src-tauri/gen/

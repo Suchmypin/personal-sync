@@ -1,0 +1,18 @@
+{
+  "productName": "Personal Sync",
+  "version": "0.1.0",
+  "identifier": "app.personalsync.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{ "title": "Personal Sync", "width": 620, "height": 700 }],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost 'self'; style-src 'self'"
+    }
+  },
+  "bundle": { "active": false }
+}

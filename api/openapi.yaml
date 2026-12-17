@@ -1,0 +1,230 @@
+openapi: 3.1.1
+info:
+  title: Личное хранилище
+  version: 0.1.0
+servers:
+  - url: /
+    description: Корень сервера, указанного при подключении устройства
+security:
+  - deviceToken: []
+paths:
+  /v1/pairing/claim:
+    post:
+      operationId: claimPairingCode
+      summary: Подключить устройство по одноразовому коду
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name, platform]
+              properties:
+                code:
+                  type: string
+                  minLength: 1
+                name:
+                  type: string
+                  minLength: 1
+                platform:
+                  enum: [android, ios, linux]
+      responses:
+        '201':
+          description: Устройство подключено. Токен выдаётся один раз.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [device_id, token]
+                properties:
+                  device_id:
+                    $ref: '#/components/schemas/Uuid'
+                  token:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Код недействителен, истёк или уже использован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/entries:
+    post:
+      operationId: createTextEntry
+      summary: Отправить текст в общую ленту
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, kind, text]
+              properties:
+                id:
+                  $ref: '#/components/schemas/Uuid'
+                kind:
+                  const: text
+                text:
+                  type: string
+                  minLength: 1
+                  description: Текст сохраняется как есть. Максимум 256 КиБ в UTF-8.
+      responses:
+        '201':
+          $ref: '#/components/responses/TextEntry'
+        '200':
+          $ref: '#/components/responses/TextEntry'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Идентификатор уже использован другим устройством или для другого текста
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Текст или HTTP-тело превышают допустимый размер
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/changes:
+    get:
+      operationId: readChanges
+      summary: Прочитать события после сохранённого курсора
+      parameters:
+        - in: query
+          name: after
+          schema:
+            $ref: '#/components/schemas/Cursor'
+            default: '0'
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 100
+      responses:
+        '200':
+          description: Страница событий в порядке возрастания курсора
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, next_cursor, has_more]
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/EntryCreated'
+                  next_cursor:
+                    $ref: '#/components/schemas/Cursor'
+                    description: Курсор последнего события страницы. Для пустой страницы равен after.
+                  has_more:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/events:
+    get:
+      operationId: watchChanges
+      summary: Получать сигналы для обновления ленты
+      responses:
+        '200':
+          description: SSE отправляет ready после подключения и changed после изменения. Оба события содержат JSON-объект без полей. История доступна через /v1/changes.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                event: ready
+                data: {}
+
+                event: changed
+                data: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    deviceToken:
+      type: http
+      scheme: bearer
+  responses:
+    TextEntry:
+      description: Сохранённая запись. Повтор успешной отправки возвращает её без создания нового события.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TextEntry'
+    BadRequest:
+      description: Запрос не соответствует контракту
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Токен отсутствует, недействителен или отозван
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RateLimited:
+      description: Превышена допустимая частота запросов
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Uuid:
+      type: string
+      format: uuid
+    Cursor:
+      type: string
+      pattern: '^(0|[1-9][0-9]{0,18})$'
+      description: Неотрицательный PostgreSQL bigint в десятичной записи, максимум 9223372036854775807.
+    TextEntry:
+      type: object
+      required: [id, kind, source_device_id, text, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        kind:
+          const: text
+        source_device_id:
+          $ref: '#/components/schemas/Uuid'
+        text:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    EntryCreated:
+      type: object
+      required: [cursor, type, entry]
+      properties:
+        cursor:
+          $ref: '#/components/schemas/Cursor'
+        type:
+          const: entry.created
+        entry:
+          $ref: '#/components/schemas/TextEntry'
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          description: Стабильный машинный код ошибки

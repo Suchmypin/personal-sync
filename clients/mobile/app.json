@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Personal Sync",
+    "slug": "personal-sync",
+    "scheme": "personal-sync",
+    "platforms": ["android", "ios"],
+    "version": "0.1.0",
+    "ios": { "bundleIdentifier": "app.personalsync.mobile" },
+    "android": { "package": "app.personalsync.mobile" },
+    "plugins": ["expo-secure-store"]
+  }
+}
