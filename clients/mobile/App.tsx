@@ -33,7 +33,15 @@ function db() {
 
 const sync = new Sync(makeStorage(
   async () => {
-    const value = await SecureStore.getItemAsync(secretKey);
+    let value = await SecureStore.getItemAsync(secretKey);
+    if (value && lanHost) {
+      const session = JSON.parse(value) as Session;
+      const legacyAddress = `http://${lanHost}:8787`;
+      if (session.url === legacyAddress) {
+        value = JSON.stringify({ ...session, url: `https://${lanHost}:8787` });
+        await SecureStore.setItemAsync(secretKey, value);
+      }
+    }
     shareSessionReady = await publishShareSession(value);
     return value;
   },
@@ -48,7 +56,7 @@ const sync = new Sync(makeStorage(
   async (key, value) => {
     await (await db()).runAsync('INSERT OR REPLACE INTO cache VALUES (?, ?)', key, value);
   },
-), fetch as ConstructorParameters<typeof Sync>[1], Crypto.randomUUID, lanHost, localFiles);
+), fetch as ConstructorParameters<typeof Sync>[1], Crypto.randomUUID, localFiles);
 const clipboard = new ClipboardSync(
   Clipboard.getStringAsync,
   async (text) => { await Clipboard.setStringAsync(text); },
@@ -166,7 +174,7 @@ function Button({ title, action, disabled = false, secondary = false }: {
 function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => Promise<void> }) {
   const { colors: { accent, muted }, styles, dark } = useContext(ThemeContext);
   const [, update] = useReducer((current: number) => current + 1, 0);
-  const [server, setServer] = useState(lanHost ? `http://${lanHost}:8787` : '');
+  const [server, setServer] = useState(lanHost ? `https://${lanHost}:8787` : '');
   const [code, setCode] = useState('');
   const [name, setName] = useState(Platform.OS === 'ios' ? 'iPhone' : 'Android');
   const [busy, setBusy] = useState(true);

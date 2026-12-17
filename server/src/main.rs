@@ -8,7 +8,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
 use clap::{Parser, Subcommand};
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::{Connection, PgPool, postgres::PgPoolOptions};
 use url::Url;
 use uuid::Uuid;
 
@@ -35,6 +35,10 @@ enum Command {
         files_dir: PathBuf,
     },
     Pair,
+    ClearHistory {
+        #[arg(long, default_value = "data/files")]
+        files_dir: PathBuf,
+    },
     Devices,
     Revoke {
         id: Uuid,
@@ -84,6 +88,49 @@ async fn serve_app(
     Ok(())
 }
 
+async fn clear_history(db: &PgPool, files_dir: PathBuf) -> Result<()> {
+    let mut files = tokio::fs::read_dir(&files_dir)
+        .await
+        .context("Не удалось открыть хранилище вложений")?;
+    // A dedicated connection holds the lock until both database and disk cleanup finish.
+    let mut connection = db.acquire().await?.detach();
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(api::STORAGE_LOCK)
+        .execute(&mut connection)
+        .await?;
+    let mut tx = connection.begin().await?;
+    sqlx::query("LOCK TABLE entries IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM feed_events")
+        .execute(&mut *tx)
+        .await?;
+    let removed = sqlx::query("DELETE FROM entries")
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    sqlx::query("UPDATE feed_state SET history_revision = history_revision + 1 WHERE singleton")
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    let mut removed_files = 0;
+    while let Some(file) = files.next_entry().await? {
+        let name = file.file_name();
+        if name
+            .to_str()
+            .and_then(|value| Uuid::parse_str(value).ok())
+            .is_some()
+            && file.file_type().await?.is_file()
+        {
+            tokio::fs::remove_file(file.path()).await?;
+            removed_files += 1;
+        }
+    }
+    println!("Удалено записей: {removed}. Удалено файлов: {removed_files}.");
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
@@ -113,6 +160,7 @@ async fn main() -> Result<()> {
             let (code, _) = issue_pairing(&db).await?;
             println!("{code}");
         }
+        Command::ClearHistory { files_dir } => clear_history(&db, files_dir).await?,
         Command::Devices => {
             let devices: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
                 "SELECT id, name, platform, revoked_at IS NOT NULL FROM devices ORDER BY created_at",

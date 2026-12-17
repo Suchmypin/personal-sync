@@ -14,13 +14,7 @@ module.exports = ({ config }) => {
       ...config.ios,
       infoPlist: {
         ...config.ios?.infoPlist,
-        NSLocalNetworkUsageDescription: 'Personal Sync подключается к твоему хранилищу в домашней сети.',
-        NSAppTransportSecurity: {
-          NSAllowsLocalNetworking: true,
-          NSExceptionDomains: {
-            [host]: { NSExceptionAllowsInsecureHTTPLoads: true },
-          },
-        },
+        NSLocalNetworkUsageDescription: 'LocalSync подключается к твоему хранилищу в домашней сети.',
       },
     },
   };

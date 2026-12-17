@@ -42,7 +42,8 @@ private struct Connection: Decodable {
             var item: CFTypeRef?
             if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
                let data = item as? Data,
-               let value = try? JSONDecoder().decode(Self.self, from: data) {
+               let value = try? JSONDecoder().decode(Self.self, from: data),
+               value.base.scheme == "https" {
                 return value
             }
         }
@@ -412,8 +413,8 @@ final class FileShareController: UIViewController {
         request.setValue("Bearer \(target.token)", forHTTPHeaderField: "Authorization")
         let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.")
         request.setValue(file.name.addingPercentEncoding(withAllowedCharacters: safe), forHTTPHeaderField: "X-File-Name")
-        let (_, response) = try await network.upload(for: request, fromFile: file.url)
-        try checkUpload(response)
+        let (data, response) = try await network.upload(for: request, fromFile: file.url)
+        try checkUpload(response, data: data)
     }
 
     private func uploadText(_ id: UUID, value: String, to target: Connection) async throws {
@@ -429,13 +430,19 @@ final class FileShareController: UIViewController {
         try checkUpload(response)
     }
 
-    private func checkUpload(_ response: URLResponse) throws {
+    private func checkUpload(_ response: URLResponse, data: Data? = nil) throws {
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200, 201: return
         case 401:
             send.isHidden = true
             throw ShareFailure("Подключение отозвано. Подключись заново в LocalSync.")
-        case 413: throw ShareFailure("Файл превышает 64 МиБ.")
+        case 413:
+            if let data,
+               let error = try? JSONSerialization.jsonObject(with: data) as? [String: String],
+               error["code"] == "storage_quota_exceeded" {
+                throw ShareFailure("Хранилище вложений LocalSync заполнено. Лимит — 5 ГБ.")
+            }
+            throw ShareFailure(data == nil ? "Текст превышает 256 КиБ." : "Файл превышает 64 МиБ.")
         default: throw ShareFailure("Сервер не подтвердил загрузку. Можно повторить.")
         }
     }

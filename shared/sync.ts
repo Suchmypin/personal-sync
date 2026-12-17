@@ -12,10 +12,11 @@ export type Entry = TextEntry | FileEntry;
 type PendingText = { id: string; text: string; error?: string };
 export type PendingFile = { id: string; name: string; uri: string; error?: string };
 type Pending = PendingText | PendingFile;
-type Cache = { cursor: string; entries: Entry[]; pending: Pending[]; withFiles?: true };
+type Cache = { historyRevision?: string; cursor: string; entries: Entry[]; pending: Pending[]; withFiles?: true };
 type Page = {
   events: { entry: Entry }[];
   next_cursor: string;
+  history_revision?: string;
   has_more: boolean;
 };
 
@@ -47,6 +48,7 @@ export function message(error: unknown): string {
   if (error instanceof HttpError) {
     if (error.status === 401) return 'Подключение отозвано. Подключи устройство заново.';
     if (error.status === 403) return 'Код неверный, просрочен или уже использован.';
+    if (error.code === 'storage_quota_exceeded') return 'Хранилище вложений LocalSync заполнено. Лимит — 5 ГБ.';
     if (error.status === 413) return error.code === 'file_too_large' ? 'Файл превышает 64 МиБ.' : 'Текст занимает больше 256 КиБ.';
     if (error.status === 429) return 'Слишком много попыток. Попробуй через минуту.';
     if (error.status === 409) return 'Идентификатор записи уже занят.';
@@ -55,7 +57,7 @@ export function message(error: unknown): string {
   return 'Действие не выполнено. Проверь подключение или доступ к локальному хранилищу.';
 }
 
-function baseUrl(value: string, lanHost?: string) {
+function baseUrl(value: string) {
   const invalid = () => new InvalidServerUrl('Введи полный адрес HTTPS. HTTP доступен только на этом устройстве.');
   let url: URL;
   try {
@@ -63,7 +65,7 @@ function baseUrl(value: string, lanHost?: string) {
   } catch {
     throw invalid();
   }
-  const local = ['127.0.0.1', 'localhost', '[::1]', lanHost].includes(url.hostname);
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
   if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:'))
       || url.username || url.password || url.search || url.hash) {
     throw invalid();
@@ -86,7 +88,6 @@ export class Sync {
     private storage: Storage,
     private transport: Transport,
     private newId: () => string,
-    private lanHost?: string,
     private localFiles?: {
       upload(file: PendingFile, url: string, token: string, signal: AbortSignal): Promise<{ status: number; body: string } | null>;
       release(file: PendingFile): void;
@@ -140,7 +141,7 @@ export class Sync {
 
   pair(address: string, code: string, name: string, platform: Platform) {
     return this.exclusive(async () => {
-      const url = baseUrl(address, this.lanHost);
+      const url = baseUrl(address);
       const credentials = await this.request<Omit<Session, 'url'>>('/v1/pairing/claim', null, {
         code: code.trim(), name: name.trim(), platform,
       }, url);
@@ -254,6 +255,10 @@ export class Sync {
         let more = true;
         while (more) {
           const page = await this.request<Page>(`/v1/changes?include_files=true&after=${this.cache.cursor}`, session);
+          if (page.history_revision !== undefined && page.history_revision !== (this.cache.historyRevision ?? '0')) {
+            await this.save({ ...this.cache, historyRevision: page.history_revision, entries: [], cursor: '0' });
+            continue;
+          }
           if (page.events.length) {
             const entries = page.events.map((event) => event.entry).reverse();
             await this.save({ ...this.cache, cursor: page.next_cursor, entries: [...entries, ...this.cache.entries].slice(0, 200) });

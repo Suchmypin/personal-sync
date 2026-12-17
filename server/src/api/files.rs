@@ -20,6 +20,9 @@ use uuid::Uuid;
 use super::{ApiError, App, append_event, authenticate};
 
 const MAX_FILE: u64 = 64 * 1024 * 1024;
+const MAX_STORAGE: i64 = 5_000_000_000;
+// All writers take this lock before changing the set of stored attachments.
+pub(crate) const STORAGE_LOCK: i64 = 0x4c53_4649_4c45_5300;
 const INVALID_NAME: ApiError = ApiError(StatusCode::BAD_REQUEST, "invalid_file_name");
 const TOO_LARGE: ApiError = ApiError(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large");
 const CONFLICT: ApiError = ApiError(StatusCode::CONFLICT, "entry_conflict");
@@ -106,6 +109,10 @@ pub(super) async fn upload(
     let hash = hash.finalize().to_vec();
 
     let mut tx = app.db.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(STORAGE_LOCK)
+        .execute(&mut *tx)
+        .await?;
     let inserted = sqlx::query_as::<_, FileEntry>(
         "INSERT INTO entries (id, source_device_id, kind, file_name, file_size, file_hash)
          VALUES ($1, $2, 'file', $3, $4, $5) ON CONFLICT (id) DO NOTHING
@@ -119,6 +126,18 @@ pub(super) async fn upload(
     .fetch_optional(&mut *tx)
     .await?;
     let (status, entry) = if let Some(entry) = inserted {
+        let over_quota: bool = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(file_size), 0) > $1 FROM entries WHERE kind = 'file'",
+        )
+        .bind(MAX_STORAGE)
+        .fetch_one(&mut *tx)
+        .await?;
+        if over_quota {
+            return Err(ApiError(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "storage_quota_exceeded",
+            ));
+        }
         fs::rename(&temporary.0, app.files_dir.join(id.to_string()))
             .await
             .map_err(storage_error)?;

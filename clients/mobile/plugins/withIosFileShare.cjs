@@ -16,7 +16,6 @@ module.exports = function withIosFileShare(config) {
     return mod;
   });
   const settings = config.ios?.infoPlist ?? {};
-  const lan = process.env.EXPO_PUBLIC_PERSONAL_SYNC_LAN_HOST;
   const xml = {
     CFBundleDisplayName: 'LocalSync',
     CFBundleDevelopmentRegion: '$(DEVELOPMENT_LANGUAGE)',
@@ -43,12 +42,8 @@ module.exports = function withIosFileShare(config) {
       },
     },
   };
-  if (lan && settings.NSAppTransportSecurity) {
-    Object.assign(xml, {
-      PersonalSyncLanHost: lan,
-      NSAppTransportSecurity: settings.NSAppTransportSecurity,
-      NSLocalNetworkUsageDescription: settings.NSLocalNetworkUsageDescription,
-    });
+  if (settings.NSLocalNetworkUsageDescription) {
+    xml.NSLocalNetworkUsageDescription = settings.NSLocalNetworkUsageDescription;
   }
   config = withDangerousMod(config, ['ios', (mod) => {
     const target = path.join(mod.modRequest.platformProjectRoot, targetName);

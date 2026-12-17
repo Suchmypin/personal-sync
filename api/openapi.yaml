@@ -125,7 +125,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [events, next_cursor, has_more]
+                required: [events, next_cursor, history_revision, has_more]
                 properties:
                   events:
                     type: array
@@ -134,6 +134,9 @@ paths:
                   next_cursor:
                     $ref: '#/components/schemas/Cursor'
                     description: Курсор последнего события страницы. Для пустой страницы равен after.
+                  history_revision:
+                    $ref: '#/components/schemas/Cursor'
+                    description: Версия истории. При изменении клиент очищает кеш ленты и перечитывает события с курсора 0.
                   has_more:
                     type: boolean
         '400':

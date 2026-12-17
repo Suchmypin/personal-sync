@@ -1,4 +1,5 @@
 mod files;
+pub(crate) use files::STORAGE_LOCK;
 
 use std::{
     convert::Infallible,
@@ -346,6 +347,7 @@ impl StoredEvent {
 struct ChangesPage {
     events: Vec<FeedEvent>,
     next_cursor: String,
+    history_revision: String,
     has_more: bool,
 }
 
@@ -367,6 +369,14 @@ async fn changes_page(
     let cursor = after
         .parse::<i64>()
         .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid_cursor"))?;
+    let mut tx = app.db.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let revision: i64 =
+        sqlx::query_scalar("SELECT history_revision FROM feed_state WHERE singleton")
+            .fetch_one(&mut *tx)
+            .await?;
     let recent: Vec<StoredEvent> = sqlx::query_as(
         "SELECT f.cursor, e.id, e.source_device_id, e.text, e.created_at, e.file_name, e.file_size
          FROM feed_events f JOIN entries e ON e.id = f.entry_id
@@ -375,8 +385,9 @@ async fn changes_page(
     .bind(cursor)
     .bind(limit + 1)
     .bind(query.include_files.unwrap_or(false))
-    .fetch_all(&app.db)
+    .fetch_all(&mut *tx)
     .await?;
+    tx.commit().await?;
     let has_more = recent.len() > limit as usize;
     let events: Vec<FeedEvent> = recent
         .into_iter()
@@ -389,6 +400,7 @@ async fn changes_page(
     Ok(Json(ChangesPage {
         events,
         next_cursor,
+        history_revision: revision.to_string(),
         has_more,
     }))
 }
@@ -396,6 +408,10 @@ async fn changes_page(
 async fn events(State(app): State<App>, headers: HeaderMap) -> Result<impl IntoResponse, ApiError> {
     let device = authenticate(&app.db, &headers).await?;
     let mut receiver = app.changes.subscribe();
+    let mut revision: i64 =
+        sqlx::query_scalar("SELECT history_revision FROM feed_state WHERE singleton")
+            .fetch_one(&app.db)
+            .await?;
     let stream = async_stream::stream! {
         yield Ok::<_, Infallible>(Event::default().event("ready").data("{}"));
         loop {
@@ -404,13 +420,13 @@ async fn events(State(app): State<App>, headers: HeaderMap) -> Result<impl IntoR
                 Ok(Err(_)) => break,
                 Err(_) => false,
             };
-            let active = sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS(SELECT 1 FROM devices WHERE id = $1 AND revoked_at IS NULL)",
+            let state = sqlx::query_as::<_, (bool, i64)>(
+                "SELECT EXISTS(SELECT 1 FROM devices WHERE id = $1 AND revoked_at IS NULL),
+                        history_revision FROM feed_state WHERE singleton",
             ).bind(device).fetch_one(&app.db).await;
-            if !matches!(active, Ok(true)) {
-                break;
-            }
-            if changed {
+            let Ok((true, current_revision)) = state else { break };
+            if changed || revision != current_revision {
+                revision = current_revision;
                 yield Ok(Event::default().event("changed").data("{}"));
             }
         }
