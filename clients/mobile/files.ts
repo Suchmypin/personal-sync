@@ -10,7 +10,17 @@ import { MAX_FILE_BYTES, type FileEntry, type PendingFile, type Session } from '
 type Picked = { uri: string; name: string };
 const outbox = new Directory(Paths.document, 'personal-sync-outbox');
 const received = new Directory(Paths.cache, 'received');
-const fileClipboard = requireOptionalNativeModule<{ copyFile(uri: string): Promise<void> }>('AttachmentClipboard');
+const fileClipboard = requireOptionalNativeModule<{
+  copyFile(uri: string): Promise<void>;
+  setServerTrust(address: string | null, pin: string | null): Promise<void>;
+  uploadToPinnedServer(id: string, uri: string, url: string, headers: Record<string, string>): Promise<{ status: number; body: string }>;
+  cancelUpload(id: string): Promise<void>;
+}>('AttachmentClipboard');
+
+export async function setServerTrust(address: string | null, pin: string | null) {
+  if (!fileClipboard && pin) throw new Error('pinned_connection_unavailable');
+  await fileClipboard?.setServerTrust(address, pin);
+}
 type Download = {
   controller: AbortController;
   listeners: Set<(progress: number) => void>;
@@ -62,16 +72,30 @@ export function reserveFiles(items: Picked[]): { accepted: PendingFile[]; reject
 }
 
 export const localFiles = {
-  async upload(item: PendingFile, url: string, token: string, signal: AbortSignal) {
+  async upload(item: PendingFile, url: string, token: string, signal: AbortSignal, pinned?: boolean) {
     const file = new File(item.uri);
     if (!file.exists) return null;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'X-File-Name': encodeURIComponent(item.name),
+    };
+    if (pinned && fileClipboard) {
+      signal.throwIfAborted();
+      const id = randomUUID();
+      const cancel = () => { void fileClipboard.cancelUpload(id); };
+      signal.addEventListener('abort', cancel, { once: true });
+      try {
+        return await fileClipboard.uploadToPinnedServer(id, file.uri, url, {
+          ...headers, 'Content-Type': 'application/octet-stream',
+        });
+      } finally {
+        signal.removeEventListener('abort', cancel);
+      }
+    }
     return file.upload(url, {
       httpMethod: 'PUT',
       mimeType: 'application/octet-stream',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'X-File-Name': encodeURIComponent(item.name),
-      },
+      headers,
       sessionType: 'foreground',
       signal,
     });

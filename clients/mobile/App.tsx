@@ -13,7 +13,7 @@ import { Image as CachedImage } from 'expo-image';
 import { Check, ClipboardPlus, Copy, Download, FileText, FolderOpen, Images, LogOut, Paperclip, Plus, Settings, Type } from 'lucide-react-native';
 import { formatSize, makeStorage, message, Sync, type Entry, type FileEntry, type Session } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
-import { chooseDocuments, choosePhotos, clearReceivedFiles, loadAttachment, localFiles, openAttachment, reserveFiles } from './files';
+import { chooseDocuments, choosePhotos, clearReceivedFiles, loadAttachment, localFiles, openAttachment, reserveFiles, setServerTrust } from './files';
 import { useIncomingFiles } from './incomingFiles';
 import { publishShareSession } from './shareSession';
 import { isPhoto, PhotoThumbnail, PhotoViewer } from './photos';
@@ -46,11 +46,16 @@ const sync = new Sync(makeStorage(
         await SecureStore.setItemAsync(secretKey, value);
       }
     }
+    const saved = value ? JSON.parse(value) as Session : null;
+    await setServerTrust(saved?.url ?? null, saved?.tls_spki_sha256 ?? null);
     shareSessionReady = await publishShareSession(value);
     return value;
   },
   async (value) => {
-    if (value === null) await SecureStore.deleteItemAsync(secretKey);
+    if (value === null) {
+      await SecureStore.deleteItemAsync(secretKey);
+      await setServerTrust(null, null);
+    }
     else await SecureStore.setItemAsync(secretKey, value);
     shareSessionReady = await publishShareSession(value);
   },
@@ -187,6 +192,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
   const [, update] = useReducer((current: number) => current + 1, 0);
   const [server, setServer] = useState(lanHost ? `https://${lanHost}:8787` : '');
   const [code, setCode] = useState('');
+  const [serverPin, setServerPin] = useState<string>();
   const [name, setName] = useState(Platform.OS === 'ios' ? 'iPhone' : 'Android');
   const [busy, setBusy] = useState(true);
   const [feedback, setFeedback] = useState('');
@@ -406,11 +412,16 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
       if (payload?.type !== 'personal-sync-pair'
           || typeof payload.url !== 'string'
           || typeof payload.code !== 'string'
-          || !/^[A-Za-z0-9_-]{24}$/.test(payload.code)) {
+          || !/^[A-Za-z0-9_-]{24}$/.test(payload.code)
+          || (payload.tls_spki_sha256 !== undefined &&
+            (!isIOS || typeof payload.tls_spki_sha256 !== 'string'
+              || !/^[A-Za-z0-9_-]{43}$/.test(payload.tls_spki_sha256)
+              || new URL(payload.url).protocol !== 'https:'))) {
         throw new Error('invalid_qr');
       }
       setServer(payload.url);
       setCode(payload.code);
+      setServerPin(payload.tls_spki_sha256);
       setManualPairing(true);
       setFeedback('Адрес и код заполнены. Нажми «Подключить».');
     } catch {
@@ -589,16 +600,21 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
           <Text style={styles.status}>Для подключения открой QR-код на сервере.</Text>
           <Button title="Сканировать QR" disabled={busy} action={() => void openScanner()} />
           {!manualPairing ? <Button title="Ввести код вручную" secondary action={() => setManualPairing(true)} /> : <>
-          <TextInput style={styles.input} placeholderTextColor={muted} placeholder="https://сервер" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={server} onChangeText={setServer} />
+          <TextInput style={styles.input} placeholderTextColor={muted} placeholder="https://сервер" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={server} onChangeText={(value) => {
+            setServer(value);
+            setServerPin(undefined);
+          }} />
           <TextInput style={styles.input} placeholderTextColor={muted} placeholder="Код подключения" autoCapitalize="none" autoCorrect={false} value={code} onChangeText={setCode} />
           <TextInput style={styles.input} placeholderTextColor={muted} placeholder="Имя устройства" value={name} onChangeText={setName} />
           <Button title="Подключить" disabled={busy || !server.trim() || !code.trim() || !name.trim()} action={() => action(async () => {
             setBusy(true);
             try {
-              await sync.pair(server, code, name, Platform.OS === 'ios' ? 'ios' : 'android');
+              await setServerTrust(server.trim(), serverPin ?? null);
+              await sync.pair(server, code, name, Platform.OS === 'ios' ? 'ios' : 'android', serverPin);
               setCode('');
               sync.start();
             } catch (error) {
+              await setServerTrust(null, null);
               setFeedback(error instanceof TypeError ? 'Проверь адрес сервера и подключение.' : message(error));
             } finally {
               setBusy(false);

@@ -17,10 +17,12 @@ private struct ShareFailure: LocalizedError {
 private struct Connection: Decodable {
     let base: URL
     let token: String
+    let pin: String?
 
     private enum CodingKeys: String, CodingKey {
         case base = "url"
         case token
+        case pin = "tls_spki_sha256"
     }
 
     static func load() -> Self? {
@@ -49,6 +51,12 @@ private struct Connection: Decodable {
         }
         return nil
     }
+
+    func network() throws -> URLSession {
+        let trust = pin.flatMap { ServerTrust(url: base, pin: $0) }
+        if pin != nil && trust == nil { throw URLError(.serverCertificateUntrusted) }
+        return URLSession(configuration: .ephemeral, delegate: ServerSessionDelegate(trust: trust), delegateQueue: nil)
+    }
 }
 
 private struct Attachment {
@@ -68,14 +76,6 @@ private enum SharedItem {
     }
 }
 
-private final class BlockRedirects: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-}
-
 final class FileShareController: UIViewController {
     private let titleLabel = UILabel()
     private let status = UILabel()
@@ -84,7 +84,6 @@ final class FileShareController: UIViewController {
     private let indicator = UIProgressView(progressViewStyle: .default)
     private let send = UIButton(type: .system)
     private let cancel = UIButton(type: .system)
-    private let network = URLSession(configuration: .ephemeral, delegate: BlockRedirects(), delegateQueue: nil)
     private var items: [SharedItem] = []
     private var progress: Task<Void, Never>?
     private var didPrepare = false
@@ -413,6 +412,8 @@ final class FileShareController: UIViewController {
         request.setValue("Bearer \(target.token)", forHTTPHeaderField: "Authorization")
         let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.")
         request.setValue(file.name.addingPercentEncoding(withAllowedCharacters: safe), forHTTPHeaderField: "X-File-Name")
+        let network = try target.network()
+        defer { network.finishTasksAndInvalidate() }
         let (data, response) = try await network.upload(for: request, fromFile: file.url)
         try checkUpload(response, data: data)
     }
@@ -426,6 +427,8 @@ final class FileShareController: UIViewController {
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "id": id.uuidString, "kind": "text", "text": value,
         ])
+        let network = try target.network()
+        defer { network.finishTasksAndInvalidate() }
         let (_, response) = try await network.data(for: request)
         try checkUpload(response)
     }

@@ -9,6 +9,7 @@ const { withShareExtensionXcodeProject } = require(
 module.exports = function withIosFileShare(config) {
   const targetName = 'PersonalSyncShare';
   const source = 'FileShareController.swift';
+  const trustSource = 'ServerTrust.swift';
   const groups = 'com.apple.security.application-groups';
   const group = 'group.app.personalsync.shared';
   config = withEntitlementsPlist(config, (mod) => {
@@ -51,6 +52,7 @@ module.exports = function withIosFileShare(config) {
     fs.writeFileSync(path.join(target, 'Info.plist'), plist.build(xml));
     fs.writeFileSync(path.join(target, targetName + '.entitlements'), plist.build({ [groups]: [group] }));
     fs.copyFileSync(path.join(__dirname, source), path.join(target, source));
+    fs.copyFileSync(path.join(__dirname, '../modules/attachment-clipboard/ios', trustSource), path.join(target, trustSource));
     return mod;
   }]);
   return withShareExtensionXcodeProject(config, {
@@ -58,7 +60,7 @@ module.exports = function withIosFileShare(config) {
     bundleIdentifier: config.ios.bundleIdentifier + '.share',
     deploymentTarget: '16.4',
     shareExtensionFiles: {
-      swiftFiles: [source], intentFiles: [], assetDirectories: [],
+      swiftFiles: [source, trustSource], intentFiles: [], assetDirectories: [],
     },
   });
 };

@@ -1,5 +1,5 @@
 export type Platform = 'android' | 'ios' | 'linux';
-export type Session = { url: string; device_id: string; token: string };
+export type Session = { url: string; device_id: string; token: string; tls_spki_sha256?: string };
 type EntryBase = {
   id: string;
   source_device_id: string;
@@ -91,7 +91,7 @@ export class Sync {
     private transport: Transport,
     private newId: () => string,
     private localFiles?: {
-      upload(file: PendingFile, url: string, token: string, signal: AbortSignal): Promise<{ status: number; body: string } | null>;
+      upload(file: PendingFile, url: string, token: string, signal: AbortSignal, pinned?: boolean): Promise<{ status: number; body: string } | null>;
       release(file: PendingFile): void;
     },
   ) {}
@@ -141,13 +141,13 @@ export class Sync {
     this.onUpdate();
   }
 
-  pair(address: string, code: string, name: string, platform: Platform) {
+  pair(address: string, code: string, name: string, platform: Platform, pin?: string) {
     return this.exclusive(async () => {
       const url = baseUrl(address);
       const credentials = await this.request<Omit<Session, 'url'>>('/v1/pairing/claim', null, {
         code: code.trim(), name: name.trim(), platform,
       }, url);
-      const session = { url, ...credentials };
+      const session = { url, ...credentials, tls_spki_sha256: pin };
       await this.storage.saveSession(session);
       this.session = session;
       this.cache = empty();
@@ -192,7 +192,7 @@ export class Sync {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 120_000);
     try {
-      const response = await this.localFiles?.upload(file, `${session.url}/v1/files/${file.id}`, session.token, controller.signal);
+      const response = await this.localFiles?.upload(file, `${session.url}/v1/files/${file.id}`, session.token, controller.signal, !!session.tls_spki_sha256);
       if (!response) return 'Локальная копия файла недоступна.';
       if (response.status < 200 || response.status >= 300) {
         let code = response.status === 413 ? 'file_too_large' : 'http_error';
