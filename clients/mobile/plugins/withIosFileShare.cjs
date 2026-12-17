@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const plist = require('@expo/plist').default;
-const { withDangerousMod } = require('@expo/config-plugins');
+const { withDangerousMod, withEntitlementsPlist } = require('@expo/config-plugins');
 const { withShareExtensionXcodeProject } = require(
   'expo-sharing/plugin/build/ios/withShareExtensionXcodeProject',
 );
@@ -9,6 +9,12 @@ const { withShareExtensionXcodeProject } = require(
 module.exports = function withIosFileShare(config) {
   const targetName = 'PersonalSyncShare';
   const source = 'FileShareController.swift';
+  const groups = 'com.apple.security.application-groups';
+  const group = 'group.app.personalsync.shared';
+  config = withEntitlementsPlist(config, (mod) => {
+    mod.modResults[groups] = [...new Set([...(mod.modResults[groups] ?? []), group])];
+    return mod;
+  });
   const settings = config.ios?.infoPlist ?? {};
   const lan = process.env.EXPO_PUBLIC_PERSONAL_SYNC_LAN_HOST;
   const xml = {
@@ -47,7 +53,7 @@ module.exports = function withIosFileShare(config) {
     const target = path.join(mod.modRequest.platformProjectRoot, targetName);
     fs.mkdirSync(target, { recursive: true });
     fs.writeFileSync(path.join(target, 'Info.plist'), plist.build(xml));
-    fs.writeFileSync(path.join(target, targetName + '.entitlements'), plist.build({}));
+    fs.writeFileSync(path.join(target, targetName + '.entitlements'), plist.build({ [groups]: [group] }));
     fs.copyFileSync(path.join(__dirname, source), path.join(target, source));
     return mod;
   }]);

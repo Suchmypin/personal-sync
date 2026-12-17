@@ -11,9 +11,11 @@ import { formatSize, makeStorage, message, Sync } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
 import { chooseDocuments, choosePhotos, localFiles, reserveFiles, saveAttachment } from './files';
 import { useIncomingFiles } from './incomingFiles';
+import { publishShareSession } from './shareSession';
 
 const secretKey = 'personal-sync-session';
 const lanHost = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_PERSONAL_SYNC_LAN_HOST : undefined;
+let shareSessionReady = true;
 let database: Promise<SQLite.SQLiteDatabase> | undefined;
 function db() {
   database ??= SQLite.openDatabaseAsync('personal-sync.db').then(async (connection) => {
@@ -24,8 +26,16 @@ function db() {
 }
 
 const sync = new Sync(makeStorage(
-  () => SecureStore.getItemAsync(secretKey),
-  (value) => value === null ? SecureStore.deleteItemAsync(secretKey) : SecureStore.setItemAsync(secretKey, value),
+  async () => {
+    const value = await SecureStore.getItemAsync(secretKey);
+    shareSessionReady = await publishShareSession(value);
+    return value;
+  },
+  async (value) => {
+    if (value === null) await SecureStore.deleteItemAsync(secretKey);
+    else await SecureStore.setItemAsync(secretKey, value);
+    shareSessionReady = await publishShareSession(value);
+  },
   async (key) => (await (await db()).getFirstAsync<{ payload: string }>(
     'SELECT payload FROM cache WHERE device = ?', key,
   ))?.payload ?? null,
@@ -271,6 +281,9 @@ function Screen() {
                     <Text style={styles.meta}>{Platform.OS === 'ios'
                       ? 'Входящий текст попадает в буфер, когда открываешь приложение.'
                       : 'Буфер синхронизируется, пока приложение открыто.'}</Text>
+                    {Platform.OS === 'ios' && !shareSessionReady && (
+                      <Text style={styles.error}>Подпись iOS не дала меню «Поделиться» доступ к подключению.</Text>
+                    )}
                     <Button title="Выйти из подключения" secondary action={() => action(async () => {
                       await sync.disconnect();
                       setSheet(null);

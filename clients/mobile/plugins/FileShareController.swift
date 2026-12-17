@@ -10,39 +10,40 @@ private struct ShareFailure: LocalizedError {
     init(_ text: String) { errorDescription = text }
 }
 
-private struct Connection: Codable {
+private struct Connection: Decodable {
     let base: URL
     let token: String
 
-    private static let key: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "app.personalsync.mobile.share",
-        kSecAttrAccount as String: "server-connection",
-    ]
+    private enum CodingKeys: String, CodingKey {
+        case base = "url"
+        case token
+    }
 
     static func load() -> Self? {
-        var query = key
-        query[kSecReturnData as String] = true
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: data)
-    }
-
-    func save() throws {
-        let data = try JSONEncoder().encode(self)
-        let updated = SecItemUpdate(Self.key as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if updated == errSecSuccess { return }
-        guard updated == errSecItemNotFound else { throw ShareFailure("Не удалось сохранить подключение.") }
-        var item = Self.key
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else {
-            throw ShareFailure("Не удалось сохранить подключение.")
+        let group = "group.app.personalsync.shared"
+        let signingTeam = Bundle.main.bundleIdentifier?.split(separator: ".").first {
+            $0.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil
         }
+        let groups = signingTeam.map { [group + "." + String($0), group] } ?? [group]
+        let key = Data("personal-sync-session".utf8)
+        for accessGroup in groups {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrAccessGroup as String: accessGroup,
+                kSecAttrService as String: "personalsync-shared-v1:no-auth",
+                kSecAttrAccount as String: key,
+                kSecAttrGeneric as String: key,
+                kSecReturnData as String: true,
+            ]
+            var item: CFTypeRef?
+            if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+               let data = item as? Data,
+               let value = try? JSONDecoder().decode(Self.self, from: data) {
+                return value
+            }
+        }
+        return nil
     }
-
-    static func clear() { SecItemDelete(key as CFDictionary) }
 }
 
 private struct Attachment {
@@ -73,20 +74,14 @@ private final class BlockRedirects: NSObject, URLSessionTaskDelegate {
 final class FileShareController: UIViewController {
     private let titleLabel = UILabel()
     private let status = UILabel()
-    private let address = UITextField()
-    private let code = UITextField()
     private let send = UIButton(type: .system)
-    private let change = UIButton(type: .system)
     private let cancel = UIButton(type: .system)
     private let network = URLSession(configuration: .ephemeral, delegate: BlockRedirects(), delegateQueue: nil)
-    private let lanHost = Bundle.main.object(forInfoDictionaryKey: "PersonalSyncLanHost") as? String
-    private var connection: Connection?
     private var items: [SharedItem] = []
     private var progress: Task<Void, Never>?
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        connection = Connection.load()
         view.backgroundColor = .systemBackground
         titleLabel.text = "Отправить в Personal Sync"
         titleLabel.font = .preferredFont(forTextStyle: .title2)
@@ -94,23 +89,11 @@ final class FileShareController: UIViewController {
         titleLabel.numberOfLines = 0
         status.numberOfLines = 0
         status.textColor = .secondaryLabel
-        address.placeholder = "Адрес сервера"
-        address.keyboardType = .URL
-        code.placeholder = "Одноразовый код с панели"
-        for field in [address, code] {
-            field.borderStyle = .roundedRect
-            field.autocapitalizationType = .none
-            field.autocorrectionType = .no
-            field.clearButtonMode = .whileEditing
-        }
-        address.text = connection?.base.absoluteString ?? lanHost.map { "http://\($0):8787" }
         send.setTitle("Отправить", for: .normal)
-        change.setTitle("Сменить подключение", for: .normal)
         cancel.setTitle("Отмена", for: .normal)
         send.addTarget(self, action: #selector(startUpload), for: .touchUpInside)
-        change.addTarget(self, action: #selector(resetConnection), for: .touchUpInside)
         cancel.addTarget(self, action: #selector(close), for: .touchUpInside)
-        let content = UIStackView(arrangedSubviews: [titleLabel, status, address, code, send, change, cancel])
+        let content = UIStackView(arrangedSubviews: [titleLabel, status, send, cancel])
         content.axis = .vertical
         content.spacing = 12
         let scroll = UIScrollView()
@@ -129,22 +112,10 @@ final class FileShareController: UIViewController {
             content.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
             content.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40),
         ])
-        updateConnection()
-    }
-
-    private func updateConnection() {
-        let connected = connection != nil
-        address.isHidden = connected
-        code.isHidden = connected
-        change.isHidden = !connected
+        let connected = Connection.load() != nil
+        send.isHidden = !connected
         status.text = connected ? "Отправить в твоё хранилище." :
-            "При первом запуске введи адрес и новый код с панели сервера."
-    }
-
-    @objc private func resetConnection() {
-        connection = nil
-        Connection.clear()
-        updateConnection()
+            "Открой Personal Sync и подключись один раз в приложении."
     }
 
     @objc private func close() {
@@ -156,16 +127,16 @@ final class FileShareController: UIViewController {
     @objc private func startUpload() {
         view.endEditing(true)
         send.isEnabled = false
-        change.isEnabled = false
         progress = Task {
             defer {
                 send.isEnabled = true
-                change.isEnabled = true
                 progress = nil
             }
             do {
-                if connection == nil { try await connect() }
-                guard let target = connection else { throw ShareFailure("Нет подключения.") }
+                guard let target = Connection.load() else {
+                    send.isHidden = true
+                    throw ShareFailure("Открой Personal Sync и проверь подключение.")
+                }
                 if items.isEmpty { try await loadItems() }
                 while let item = items.first {
                     try Task.checkCancellation()
@@ -188,32 +159,6 @@ final class FileShareController: UIViewController {
                 status.text = error.localizedDescription
             }
         }
-    }
-
-    private func connect() async throws {
-        let entered = address.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let inputCode = code.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard let url = URL(string: entered), let host = url.host, !host.isEmpty,
-              (url.scheme == "https" || (url.scheme == "http" && host == lanHost)),
-              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
-              !inputCode.isEmpty else { throw ShareFailure("Проверь адрес сервера и одноразовый код.") }
-        var request = URLRequest(url: url.appendingPathComponent("v1/pairing/claim"))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "code": inputCode, "name": "iPhone · Поделиться", "platform": "ios",
-        ])
-        let (data, response) = try await network.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 201,
-              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let token = json["token"] as? String else {
-            throw ShareFailure("Подключение не подтверждено. Проверь адрес и создай свежий код.")
-        }
-        let target = Connection(base: url, token: token)
-        try target.save()
-        connection = target
-        code.text = nil
-        updateConnection()
     }
 
     private func loadItems() async throws {
@@ -343,8 +288,8 @@ final class FileShareController: UIViewController {
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200, 201: return
         case 401:
-            resetConnection()
-            throw ShareFailure("Подключение отозвано. Введи свежий код.")
+            send.isHidden = true
+            throw ShareFailure("Подключение отозвано. Подключись заново в Personal Sync.")
         case 413: throw ShareFailure("Файл превышает 64 МиБ.")
         default: throw ShareFailure("Сервер не подтвердил загрузку. Можно повторить.")
         }
