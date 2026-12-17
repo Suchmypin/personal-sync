@@ -9,13 +9,14 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
 import type { File } from 'expo-file-system';
 import { Image as CachedImage } from 'expo-image';
-import { Check, ClipboardPaste, ClipboardPlus, Copy, Download, FileText, FolderOpen, Images, LogOut, Paperclip, Settings } from 'lucide-react-native';
+import { Check, ClipboardPlus, Copy, Download, FileText, FolderOpen, Images, LogOut, Paperclip, Plus, Settings, Type } from 'lucide-react-native';
 import { formatSize, makeStorage, message, Sync, type Entry, type FileEntry, type Session } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
 import { chooseDocuments, choosePhotos, clearReceivedFiles, loadAttachment, localFiles, openAttachment, reserveFiles } from './files';
 import { useIncomingFiles } from './incomingFiles';
 import { publishShareSession } from './shareSession';
 import { isPhoto, PhotoThumbnail, PhotoViewer } from './photos';
+import { TextComposer } from './TextComposer';
 import { darkTheme, lightTheme, themePreference, themes, ThemeContext, type Theme } from './theme';
 
 const isIOS = Platform.OS === 'ios';
@@ -90,6 +91,7 @@ function AttachmentPreview({ entry, session }: { entry: FileEntry; session: Sess
   );
 }
 
+type SendSource = 'text' | 'media' | 'document';
 type FileAction = 'preview' | 'copy' | 'share';
 type FileFeedback = { id: string; state: 'download' | 'open' | 'error'; progress?: number; action: FileAction };
 
@@ -137,13 +139,17 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, onPr
             <Text style={styles.text} numberOfLines={file ? 2 : 5}>{text}</Text>
             {caption && <Text numberOfLines={1} style={[styles.meta, transfer?.state === 'error' && styles.errorText]}>{caption}</Text>}
           </View>
-          {!file && (copied ? <Check size={19} color={success} /> : <Copy size={18} color={muted} />)}
+          {!file && (isIOS ? (
+            <View style={[styles.cardIcon, styles.copyChip]}>
+              {copied ? <Check size={22} color={success} /> : <Copy size={22} color={accent} />}
+            </View>
+          ) : copied ? <Check size={19} color={success} /> : <Copy size={18} color={muted} />)}
         </Pressable>
         {file && (working ? <View style={styles.cardIcon}><ActivityIndicator size="small" color={accent} /></View> : (
           <>
-            {isIOS && <Pressable style={styles.cardIcon} accessibilityRole="button"
+            {isIOS && <Pressable style={({ pressed }) => [styles.cardIcon, styles.copyChip, pressed && styles.entryPressed]} accessibilityRole="button"
               accessibilityLabel="Скопировать файл" onPress={() => onPress(entry, 'copy')}>
-              {copied ? <Check size={19} color={success} /> : <Copy size={19} color={muted} />}
+              {copied ? <Check size={22} color={success} /> : <Copy size={22} color={accent} />}
             </Pressable>}
             <Pressable style={styles.cardIcon} accessibilityRole="button"
               accessibilityLabel="Поделиться файлом или сохранить" onPress={() => onPress(entry, 'share')}>
@@ -184,7 +190,8 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
   const [fileBusy, setFileBusy] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [photo, setPhoto] = useState<File>();
-  const pendingPicker = useRef<typeof chooseDocuments | null>(null);
+  const pendingSource = useRef<SendSource | null>(null);
+  const [composerVisible, setComposerVisible] = useState(false);
   const [fileOptions, setFileOptions] = useState(false);
   const [copiedId, setCopiedId] = useState<string>();
   const [toast, setToast] = useState('');
@@ -335,16 +342,18 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
     });
   }
 
-  function selectSource(picker: typeof chooseDocuments) {
-    if (pendingPicker.current) return;
-    pendingPicker.current = picker;
+  function selectSource(source: SendSource) {
+    if (pendingSource.current) return;
+    pendingSource.current = source;
     setFileOptions(false);
   }
 
   function onSourceDismiss() {
-    const picker = pendingPicker.current;
-    pendingPicker.current = null;
-    if (picker) choose(picker);
+    const source = pendingSource.current;
+    pendingSource.current = null;
+    if (source === 'text') setComposerVisible(true);
+    else if (source === 'media') choose(choosePhotos);
+    else if (source === 'document') choose(chooseDocuments);
   }
 
   async function openScanner() {
@@ -383,6 +392,8 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
     }
   }
 
+  const latestText = isIOS ? sync.cache.entries.find((entry) => entry.kind === 'text' && entry.text.length > 0) : undefined;
+  const latestCopied = !!latestText && latestText.id === copiedId;
   const connected = sync.status === 'Синхронизировано' || sync.status === 'Устройство подключено';
   const checking = busy || (!!sync.session && !sync.status);
   const connectionLabel = connected ? 'Подключено' : checking ? 'Подключение…'
@@ -457,24 +468,52 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
                 </Pressable>
               </View>
             )}
-            <View style={styles.primaryActions}>
-              <View style={styles.pasteGroup}>
-                <Pressable style={styles.pasteFallback} accessibilityRole="button" onPress={() => action(async () => {
-                  const text = await Clipboard.getStringAsync();
-                  if (text) await sync.send(text);
-                  else showToast('В буфере нет текста');
-                })}>
-                  {isIOS ? <ClipboardPaste size={20} color="#fff" /> : <ClipboardPlus size={20} color="#fff" />}<Text style={styles.buttonText}>Вставить</Text>
+            {isIOS ? (
+              <View style={styles.primaryActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !latestText }}
+                  accessibilityHint={latestText ? undefined : 'В ленте пока нет текста'}
+                  disabled={!latestText}
+                  onPress={() => { if (latestText) openEntry(latestText); }}
+                  style={({ pressed }) => [
+                    styles.copyLatest, !latestText && styles.copyLatestDisabled, pressed && styles.copyLatestPressed,
+                  ]}
+                >
+                  {latestCopied
+                    ? <Check size={24} color="#fff" />
+                    : <Copy size={23} color={latestText ? '#fff' : muted} />}
+                  <Text style={[styles.copyLatestLabel, !latestText && styles.copyLatestDisabledLabel]}>
+                    {latestCopied ? 'Скопировано' : 'Скопировать последнее'}
+                  </Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Добавить"
+                  accessibilityState={{ expanded: fileOptions, disabled: fileBusy }}
+                  disabled={fileBusy} onPress={() => setFileOptions(true)}
+                  style={({ pressed }) => [styles.addButton, pressed && styles.attachSelected, fileBusy && styles.disabled]}>
+                  {fileBusy ? <ActivityIndicator size="small" color={accent} /> : <Plus size={27} color={accent} />}
                 </Pressable>
               </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Прикрепить файл"
-                accessibilityState={{ expanded: fileOptions, disabled: fileBusy }}
-                disabled={fileBusy} onPress={() => setFileOptions(!fileOptions)}
-                style={[styles.attach, isIOS && styles.attachIcon, fileOptions && styles.attachSelected, fileBusy && styles.disabled]}>
-                {fileBusy ? <ActivityIndicator size="small" color={accent} /> : <Paperclip size={20} color={accent} />}
-                {!isIOS && <Text style={styles.secondaryText}>{fileBusy ? 'Выбор…' : 'Файл'}</Text>}
-              </Pressable>
-            </View>
+            ) : (
+              <View style={styles.primaryActions}>
+                <View style={styles.pasteGroup}>
+                  <Pressable style={styles.pasteFallback} accessibilityRole="button" onPress={() => action(async () => {
+                    const text = await Clipboard.getStringAsync();
+                    if (text) await sync.send(text);
+                    else showToast('В буфере нет текста');
+                  })}>
+                    <ClipboardPlus size={20} color="#fff" /><Text style={styles.buttonText}>Вставить</Text>
+                  </Pressable>
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel="Прикрепить файл"
+                  accessibilityState={{ expanded: fileOptions, disabled: fileBusy }}
+                  disabled={fileBusy} onPress={() => setFileOptions(!fileOptions)}
+                  style={[styles.attach, fileOptions && styles.attachSelected, fileBusy && styles.disabled]}>
+                  {fileBusy ? <ActivityIndicator size="small" color={accent} /> : <Paperclip size={20} color={accent} />}
+                  <Text style={styles.secondaryText}>{fileBusy ? 'Выбор…' : 'Файл'}</Text>
+                </Pressable>
+              </View>
+            )}
           </SafeAreaView>
           {isIOS && (
             <Modal visible={fileOptions} transparent animationType="fade" onDismiss={onSourceDismiss}
@@ -485,21 +524,29 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
                     style={StyleSheet.absoluteFill} onPress={() => setFileOptions(false)} />
                   <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sourcePanel} accessibilityViewIsModal>
                     <View style={styles.sourceHeader}>
-                      <Text accessibilityRole="header" style={styles.sourceTitle}>Добавить вложение</Text>
+                      <Text accessibilityRole="header" style={styles.sourceTitle}>Что отправить?</Text>
                       <NativeButton title="Отмена" color={accent} onPress={() => setFileOptions(false)} />
                     </View>
-                    <Pressable accessibilityRole="button" onPress={() => selectSource(chooseDocuments)}
+                    <Pressable accessibilityRole="button" onPress={() => selectSource('text')}
                       style={({ pressed }) => [styles.sourceRow, pressed && styles.entryPressed]}>
-                      <FolderOpen size={22} color={accent} /><Text style={styles.settingsLabel}>Файлы</Text>
+                      <Type size={22} color={accent} /><Text style={styles.settingsLabel}>Текст</Text>
                     </Pressable>
-                    <Pressable accessibilityRole="button" onPress={() => selectSource(choosePhotos)}
+                    <Pressable accessibilityRole="button" accessibilityHint="Открывает фото и видео" onPress={() => selectSource('media')}
                       style={({ pressed }) => [styles.sourceRow, styles.sourceSeparator, pressed && styles.entryPressed]}>
-                      <Images size={22} color={accent} /><Text style={styles.settingsLabel}>Фото и видео</Text>
+                      <Images size={22} color={accent} /><Text style={styles.settingsLabel}>Медиа</Text>
+                    </Pressable>
+                    <Pressable accessibilityRole="button" accessibilityHint="Открывает приложение «Файлы»" onPress={() => selectSource('document')}
+                      style={({ pressed }) => [styles.sourceRow, styles.sourceSeparator, pressed && styles.entryPressed]}>
+                      <FolderOpen size={22} color={accent} /><Text style={styles.settingsLabel}>Документ</Text>
                     </Pressable>
                   </SafeAreaView>
                 </View>
               </SafeAreaProvider>
             </Modal>
+          )}
+          {isIOS && (
+            <TextComposer visible={composerVisible} close={() => setComposerVisible(false)}
+              send={(text) => sync.send(text)} />
           )}
           {photo && (
             <PhotoViewer file={photo} close={() => setPhoto(undefined)}

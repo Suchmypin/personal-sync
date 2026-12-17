@@ -7,16 +7,21 @@
       "android",
       "ios"
     ],
-    "version": "0.1.11",
+    "version": "0.1.12",
     "ios": {
       "bundleIdentifier": "app.personalsync.mobile",
-      "buildNumber": "14",
+      "buildNumber": "15",
       "userInterfaceStyle": "automatic",
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "LocalSync подключается к твоему хранилищу в домашней сети.",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": false
         }
+      },
+      "icon": {
+        "light": "./assets/icon-light.png",
+        "dark": "./assets/icon-dark.png",
+        "tinted": "./assets/icon-tinted.png"
       }
     },
     "android": {
