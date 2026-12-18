@@ -41,14 +41,15 @@ module.exports = function withIosFileShare(config) {
   const widgetTarget = 'PersonalSyncWidget';
   const source = 'FileShareController.swift';
   const trustSource = 'ServerTrust.swift';
+  const sharedAppGroup = 'SharedAppGroup.swift';
   const connection = 'Connection.swift';
   const icons = 'LocalSyncIcon.swift';
   const widgetIcons = 'WidgetIcon.swift';
-  const widgetCopies = { [widgetIcons]: icons, 'WidgetConnection.swift': connection, 'WidgetServerTrust.swift': trustSource };
+  const widgetCopies = { [widgetIcons]: icons, 'WidgetConnection.swift': connection, 'WidgetServerTrust.swift': trustSource, 'WidgetAppGroup.swift': sharedAppGroup };
   const shareDesign = 'ShareDesign.swift';
   const widgetDesign = 'WidgetDesign.swift';
-  const shareSources = [source, connection, trustSource, shareDesign, icons];
-  const widgetSources = ['ClipboardWidget.swift', ...Object.keys(widgetCopies), widgetDesign];
+  const shareSources = [source, connection, trustSource, sharedAppGroup, shareDesign, icons];
+  const widgetSources = ['ClipboardWidget.swift', 'CopyLatestIntent.swift', ...Object.keys(widgetCopies), widgetDesign];
   const groups = 'com.apple.security.application-groups';
   const group = 'group.app.personalsync.shared';
   config = withEntitlementsPlist(config, (mod) => {
@@ -105,7 +106,7 @@ module.exports = function withIosFileShare(config) {
           continue;
         }
         const shared = widgetCopies[file] ?? file;
-        const from = shared === trustSource ? '../modules/attachment-clipboard/ios' : '.';
+        const from = [trustSource, sharedAppGroup].includes(shared) ? '../modules/attachment-clipboard/ios' : '.';
         fs.copyFileSync(path.join(__dirname, from, shared), path.join(target, file));
       }
     }

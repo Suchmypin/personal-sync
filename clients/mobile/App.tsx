@@ -89,8 +89,6 @@ const themeIcons = { auto: Monitor, light: Sun, dark: Moon };
 const statusIcons = { neutral: Info, warning: Clock3, info: Info, success: CircleCheck, error: CircleAlert };
 const entryTime = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-type WidgetAction = 'copy' | 'send';
-
 function StatusPill({ label, tone }: { label: string; tone: StatusTone }) {
   const { styles, tones } = useContext(ThemeContext);
   const { ink, fill } = tones[tone];
@@ -246,7 +244,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
   const [copiedId, setCopiedId] = useState<string>();
   const [latestCopied, setLatestCopied] = useState(false);
   const [copyingLatest, setCopyingLatest] = useState(false);
-  const [widgetAction, setWidgetAction] = useState<WidgetAction>();
+  const [widgetSendRequested, setWidgetSendRequested] = useState(false);
   const [widgetPaste, setWidgetPaste] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const copyInFlight = useRef(false);
@@ -360,7 +358,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
     AccessibilityInfo.announceForAccessibility(value);
   }
 
-  async function copyLatest(fromWidget: boolean) {
+  async function copyLatest() {
     const session = sync.session;
     if (!session || copyInFlight.current) return;
     copyInFlight.current = true;
@@ -368,17 +366,15 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
     setCopyingLatest(true);
     setToast(undefined);
     try {
-      const entry = fromWidget ? await sync.latestText(session)
-        : sync.cache.entries.find((item) => item.kind === 'text' && item.text.length > 0);
-      if (sync.session !== session) return;
+      const entry = sync.cache.entries.find((item) => item.kind === 'text' && item.text.length > 0);
       if (entry?.kind !== 'text') {
         showToast('В ленте пока нет текста');
         return;
       }
       await clipboard.copy(entry.text);
       showCopied('Скопировано');
-    } catch (error) {
-      showToast(fromWidget ? message(error) : 'Не удалось скопировать', 'error');
+    } catch {
+      showToast('Не удалось скопировать', 'error');
     } finally {
       copyInFlight.current = false;
       setCopyingLatest(false);
@@ -544,8 +540,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
     let active = true;
     let received = false;
     function receive(url: string | null | undefined) {
-      if (url === 'personal-sync://widget/copy') setWidgetAction('copy');
-      if (url === 'personal-sync://widget/send') setWidgetAction('send');
+      if (url === 'personal-sync://widget/send') setWidgetSendRequested(true);
     }
     const subscription = Linking.addEventListener('url', ({ url }) => {
       received = true;
@@ -561,8 +556,8 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
   }, []);
 
   useEffect(() => {
-    if (busy || !widgetAction) return;
-    setWidgetAction(undefined);
+    if (busy || !widgetSendRequested) return;
+    setWidgetSendRequested(false);
     if (!deviceId) {
       setFeedback('Подключи LocalSync, чтобы пользоваться виджетом.');
       return;
@@ -572,12 +567,8 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
     setFileOptions(false);
     setComposerVisible(false);
     setPhoto(undefined);
-    if (widgetAction === 'send') setWidgetPaste(true);
-    else {
-      setWidgetPaste(false);
-      void copyLatest(true);
-    }
-  }, [busy, deviceId, widgetAction]);
+    setWidgetPaste(true);
+  }, [busy, deviceId, widgetSendRequested]);
 
   const notice = toast ?? (feedback ? { label: feedback, tone: 'error' as const } : undefined);
   const NoticeIcon = notice && statusIcons[notice.tone];
@@ -687,7 +678,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
             {isIOS ? (
               <View style={[styles.primaryActions, styles.dockSurface]}>
                 <CopyLatestButton canCopy={!!latestText} copied={latestCopied} working={copyingLatest}
-                  onPress={() => void copyLatest(false)} />
+                  onPress={() => void copyLatest()} />
                 <Pressable accessibilityRole="button" accessibilityLabel="Отправить новое"
                   accessibilityState={{ expanded: fileOptions, disabled: fileBusy }}
                   disabled={fileBusy} onPress={() => setFileOptions(true)}
@@ -900,7 +891,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
                   </View>
                   {isIOS && !connected && !!sync.status && <Text style={styles.settingsFootnote}>{sync.status}</Text>}
                   {isIOS && !shareSessionReady && (
-                    <Text style={styles.settingsFootnote}>Подпись iOS не дала меню «Поделиться» доступ к подключению.</Text>
+                    <Text style={styles.settingsFootnote}>Подпись iOS ограничила доступ виджета и меню «Поделиться» к подключению.</Text>
                   )}
                 </View>
               )}

@@ -11,6 +11,10 @@ public final class AttachmentClipboardModule: Module {
     public func definition() -> ModuleDefinition {
         Name("AttachmentClipboard")
 
+        AsyncFunction("sharedAppGroups") {
+            SharedAppGroup.identifiers
+        }
+
         AsyncFunction("reloadClipboardWidget") {
             WidgetCenter.shared.reloadTimelines(ofKind: "LocalSyncClipboard")
         }

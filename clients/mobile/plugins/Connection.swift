@@ -20,17 +20,9 @@ struct Connection: Decodable {
         return "\(address):\(parts.port ?? 443)"
     }
 
-    static var groups: [String] {
-        let group = "group.app.personalsync.shared"
-        let signingTeam = Bundle.main.bundleIdentifier?.split(separator: ".").first {
-            $0.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil
-        }
-        return signingTeam.map { [group + "." + String($0), group] } ?? [group]
-    }
-
     static func load() -> Self? {
         let key = Data("personal-sync-session".utf8)
-        for accessGroup in groups {
+        for accessGroup in SharedAppGroup.identifiers {
             let query: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrAccessGroup as String: accessGroup,

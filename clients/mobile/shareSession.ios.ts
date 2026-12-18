@@ -1,14 +1,15 @@
-import { applicationId } from 'expo-application';
 import * as SecureStore from 'expo-secure-store';
 import { requireOptionalNativeModule } from 'expo';
 
-const group = 'group.app.personalsync.shared';
 const sessionKey = 'personal-sync-session';
-const native = requireOptionalNativeModule<{ reloadClipboardWidget?: () => Promise<void> }>('AttachmentClipboard');
+const native = requireOptionalNativeModule<{
+  sharedAppGroups: () => Promise<string[]>;
+  reloadClipboardWidget: () => Promise<void>;
+}>('AttachmentClipboard');
 
 export async function publishShareSession(value: string | null): Promise<boolean> {
-  const team = applicationId?.split('.').find((component) => /^[A-Z0-9]{10}$/.test(component));
-  const groups = team ? [`${group}.${team}`, group] : [group];
+  const groups = await native?.sharedAppGroups().catch(() => []) ?? [];
+  let succeeded = false;
   for (const accessGroup of groups) {
     const options: SecureStore.SecureStoreOptions = {
       accessGroup,
@@ -18,11 +19,11 @@ export async function publishShareSession(value: string | null): Promise<boolean
     try {
       if (value === null) await SecureStore.deleteItemAsync(sessionKey, options);
       else await SecureStore.setItemAsync(sessionKey, value, options);
-      void native?.reloadClipboardWidget?.().catch(() => {});
-      return true;
+      succeeded = true;
     } catch {
-      // SideStore добавляет идентификатор команды. Обычная подпись сохраняет исходную группу.
+      // The app group container and the Keychain are checked independently by iOS.
     }
   }
-  return false;
+  void native?.reloadClipboardWidget().catch(() => {});
+  return succeeded;
 }
