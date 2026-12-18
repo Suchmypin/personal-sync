@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import OSLog
+import QuickLook
 import UIKit
 import UniformTypeIdentifiers
 
@@ -17,6 +18,7 @@ private struct Attachment {
     let id: UUID
     let url: URL
     let name: String
+    let size: Int
 }
 
 private enum SharedItem {
@@ -25,12 +27,12 @@ private enum SharedItem {
 
     func removeTemporaryFile() {
         if case .file(let attachment) = self {
-            try? FileManager.default.removeItem(at: attachment.url)
+            try? FileManager.default.removeItem(at: attachment.url.deletingLastPathComponent())
         }
     }
 }
 
-final class FileShareController: UIViewController {
+final class FileShareController: UIViewController, QLPreviewControllerDataSource {
     private let serverStatus = UILabel()
     private let serverEndpoint = UILabel()
     private let status = UILabel()
@@ -42,8 +44,8 @@ final class FileShareController: UIViewController {
     private var items: [SharedItem] = []
     private var progress: Task<Void, Never>?
     private var didPrepare = false
-    private var photoPreview: Progress?
-    private var photo: UIImage?
+    private var preparation: Task<Void, Never>?
+    private var previewFiles: [Attachment] = []
     private static let surface = adaptive(light: 0xf3f3f3, dark: 0x121213)
     private static let panel = adaptive(light: 0xffffff, dark: 0x1e1e20)
     private static let control = adaptive(light: 0xf1f1f1, dark: 0x2a2a2d)
@@ -172,86 +174,162 @@ final class FileShareController: UIViewController {
         guard !didPrepare else { return }
         didPrepare = true
         launchLog.notice("Share controller appeared")
-        let inputs = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
-        let providers = inputs.flatMap { $0.attachments ?? [] }
-        let text = inputs.compactMap { $0.attributedContentText?.string }.first
-        guard !providers.isEmpty || text?.isEmpty == false else {
-            status.textColor = Self.errorInk
-            status.text = "Нет текста или файлов для отправки."
-            return
-        }
-        let labels = providers.map { provider in
-            provider.suggestedName ?? (provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) ? "Фото" : "Вложение")
-        }
-        renderPreview(labels: labels.isEmpty ? [text ?? "Текст"] : labels)
-        send.isEnabled = true
-        loadPhotoPreview(providers, labels: labels)
+        prepareAttachments()
     }
 
-    private func renderPreview(labels: [String], photo: UIImage? = nil) {
-        preview.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        preview.isHidden = labels.isEmpty
-        if let photo {
-            let image = UIImageView(image: photo)
-            image.contentMode = .scaleAspectFit
-            image.backgroundColor = Self.control
-            image.clipsToBounds = true
-            image.layer.cornerRadius = 12
-            image.isAccessibilityElement = true
-            image.accessibilityLabel = "Предпросмотр фото"
-            image.heightAnchor.constraint(equalToConstant: 188).isActive = true
-            preview.addArrangedSubview(image)
-        }
-        for name in labels.prefix(3) {
-            let label = UILabel()
-            label.font = .preferredFont(forTextStyle: .subheadline)
-            label.textColor = Self.ink
-            label.adjustsFontForContentSizeCategory = true
-            label.numberOfLines = 2
-            label.lineBreakMode = .byTruncatingMiddle
-            label.text = name
-            preview.addArrangedSubview(label)
-        }
-        if labels.count > 3 {
-            let more = UILabel()
-            more.font = .preferredFont(forTextStyle: .footnote)
-            more.textColor = Self.muted
-            more.adjustsFontForContentSizeCategory = true
-            more.text = "Ещё: \(labels.count - 3)"
-            preview.addArrangedSubview(more)
-        }
-    }
-
-    private func loadPhotoPreview(_ providers: [NSItemProvider], labels: [String]) {
-        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }),
-              let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }) else { return }
-        photoPreview = provider.loadFileRepresentation(forTypeIdentifier: type) { [weak self] url, _ in
-            guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return }
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 700,
-            ]
-            guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.progress == nil else { return }
-                let image = UIImage(cgImage: thumbnail)
-                self.photo = image
-                self.renderPreview(labels: labels, photo: image)
+    private func prepareAttachments() {
+        send.isEnabled = false
+        status.textColor = Self.muted
+        status.text = "Подготавливаем вложения…"
+        activity.startAnimating()
+        preparation = Task {
+            defer {
+                activity.stopAnimating()
+                preparation = nil
+            }
+            do {
+                try await loadItems()
+                try Task.checkCancellation()
+                renderPreview()
+                status.text = nil
+                send.isEnabled = true
+            } catch is CancellationError {
+                return
+            } catch {
+                status.textColor = Self.errorInk
+                status.text = error.localizedDescription
             }
         }
     }
 
+    private func renderPreview() {
+        preview.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        previewFiles = items.compactMap { item in
+            guard case .file(let attachment) = item,
+                  QLPreviewController.canPreview(attachment.url as NSURL) else { return nil }
+            return attachment
+        }
+        preview.isHidden = items.isEmpty
+
+        for item in items {
+            switch item {
+            case .text(_, let value):
+                let label = UILabel()
+                label.font = .preferredFont(forTextStyle: .subheadline)
+                label.adjustsFontForContentSizeCategory = true
+                label.textColor = Self.ink
+                label.numberOfLines = 4
+                label.text = value
+                preview.addArrangedSubview(label)
+            case .file(let file):
+                let index = previewFiles.firstIndex { $0.id == file.id }
+                let canPreview = index != nil
+                let row = UIButton(type: .system)
+                var appearance = UIButton.Configuration.filled()
+                appearance.baseForegroundColor = Self.ink
+                appearance.baseBackgroundColor = Self.control
+                appearance.cornerStyle = .fixed
+                appearance.background.cornerRadius = 12
+                appearance.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+                row.configuration = appearance
+                row.contentHorizontalAlignment = .leading
+                row.isEnabled = canPreview
+                if let index {
+                    row.addAction(UIAction { [weak self] _ in self?.showPreview(at: index) }, for: .touchUpInside)
+                }
+
+                let visual = UIImageView(image: thumbnail(for: file) ?? UIImage(systemName: "doc"))
+                visual.tintColor = Self.muted
+                visual.backgroundColor = Self.panel
+                visual.contentMode = .scaleAspectFit
+                visual.layer.cornerRadius = 8
+                visual.clipsToBounds = true
+                visual.widthAnchor.constraint(equalToConstant: 48).isActive = true
+                visual.heightAnchor.constraint(equalToConstant: 48).isActive = true
+
+                let name = UILabel()
+                name.font = .preferredFont(forTextStyle: .subheadline)
+                name.adjustsFontForContentSizeCategory = true
+                name.textColor = Self.ink
+                name.numberOfLines = 0
+                name.text = file.name
+                let size = UILabel()
+                size.font = .preferredFont(forTextStyle: .caption1)
+                size.adjustsFontForContentSizeCategory = true
+                size.textColor = Self.muted
+                size.text = ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)
+                let labels = UIStackView(arrangedSubviews: [name, size])
+                labels.axis = .vertical
+                labels.spacing = 2
+                let content = UIStackView(arrangedSubviews: [visual, labels])
+                content.alignment = .center
+                content.spacing = 10
+                if canPreview {
+                    let chevron = UIImageView(image: UIImage(systemName: "chevron.right"))
+                    chevron.tintColor = Self.muted
+                    chevron.setContentHuggingPriority(.required, for: .horizontal)
+                    chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
+                    content.addArrangedSubview(chevron)
+                }
+                content.isUserInteractionEnabled = false
+                content.accessibilityElementsHidden = true
+
+                let background = UIView()
+                background.addSubview(row)
+                background.addSubview(content)
+                row.translatesAutoresizingMaskIntoConstraints = false
+                content.translatesAutoresizingMaskIntoConstraints = false
+                NSLayoutConstraint.activate([
+                    row.topAnchor.constraint(equalTo: background.topAnchor),
+                    row.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+                    row.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+                    row.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+                    content.topAnchor.constraint(equalTo: background.topAnchor, constant: 8),
+                    content.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -8),
+                    content.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 8),
+                    content.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -8),
+                ])
+                row.accessibilityLabel = [file.name, size.text ?? ""].joined(separator: ", ")
+                row.accessibilityHint = canPreview ? "Открывает предпросмотр" : nil
+                if !canPreview { row.accessibilityTraits = .staticText }
+                preview.addArrangedSubview(background)
+            }
+        }
+    }
+
+    private func thumbnail(for file: Attachment) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(file.url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 160,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
+    }
+
+    private func showPreview(at index: Int) {
+        guard progress == nil, previewFiles.indices.contains(index) else { return }
+        let controller = QLPreviewController()
+        controller.dataSource = self
+        controller.currentPreviewItemIndex = index
+        present(controller, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { previewFiles.count }
+
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
+        previewFiles[index].url as NSURL
+    }
+
     @objc private func close() {
-        photoPreview?.cancel()
+        preparation?.cancel()
         progress?.cancel()
         items.forEach { $0.removeTemporaryFile() }
         extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
     }
 
     @objc private func startUpload() {
-        guard progress == nil else { return }
-        photoPreview?.cancel()
+        guard progress == nil, preparation == nil, !items.isEmpty else { return }
         send.isEnabled = false
         activity.startAnimating()
         status.textColor = Self.muted
@@ -270,7 +348,6 @@ final class FileShareController: UIViewController {
                     send.isHidden = true
                     throw ShareFailure("Открой LocalSync и проверь подключение.")
                 }
-                if items.isEmpty { try await loadItems() }
                 let total = items.count
                 while let item = items.first {
                     try Task.checkCancellation()
@@ -294,15 +371,7 @@ final class FileShareController: UIViewController {
             } catch {
                 status.textColor = Self.errorInk
                 status.text = error.localizedDescription
-                if !items.isEmpty {
-                    let labels = items.map { item in
-                        switch item {
-                        case .file(let attachment): return attachment.name
-                        case .text(_, let value): return value
-                        }
-                    }
-                    renderPreview(labels: labels, photo: photo)
-                }
+                renderPreview()
                 indicator.isHidden = true
             }
         }
@@ -320,13 +389,13 @@ final class FileShareController: UIViewController {
         guard !providers.isEmpty, providers.count <= 10 else {
             throw ShareFailure("Выбери от одного до десяти файлов.")
         }
-        status.text = "Подготавливаем отправку…"
         var ready: [SharedItem] = []
         do {
             for provider in providers {
                 try Task.checkCancellation()
                 ready.append(try await readItem(provider))
             }
+            try Task.checkCancellation()
             items = ready
         } catch {
             ready.forEach { $0.removeTemporaryFile() }
@@ -387,9 +456,16 @@ final class FileShareController: UIViewController {
                     }
                     name = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
                     let id = UUID()
-                    let local = FileManager.default.temporaryDirectory.appendingPathComponent(id.uuidString)
-                    try FileManager.default.copyItem(at: url, to: local)
-                    continuation.resume(returning: Attachment(id: id, url: local, name: name))
+                    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+                    do {
+                        let local = directory.appendingPathComponent(name.isEmpty || name == "." || name == ".." ? "Вложение" : name)
+                        try FileManager.default.copyItem(at: url, to: local)
+                        continuation.resume(returning: Attachment(id: id, url: local, name: name, size: size))
+                    } catch {
+                        try? FileManager.default.removeItem(at: directory)
+                        throw error
+                    }
                 } catch {
                     continuation.resume(throwing: error)
                 }
