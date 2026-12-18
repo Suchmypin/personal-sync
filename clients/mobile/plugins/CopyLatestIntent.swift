@@ -90,7 +90,9 @@ struct CopyLatestIntent: AppIntent {
 }
 
 
+#if LOCALSYNC_APP
 // Allows WidgetKit to dispatch to the app process in the background on older iOS releases.
 @available(iOS 17.0, *)
 @available(*, deprecated)
 extension CopyLatestIntent: ForegroundContinuableIntent {}
+#endif

@@ -132,6 +132,13 @@ module.exports = function withIosFileShare(config) {
     }
 
     const objects = project.hash.project.objects;
+    const hostConfigurations = objects.XCConfigurationList[app.firstTarget.buildConfigurationList];
+    for (const { value } of hostConfigurations.buildConfigurations) {
+      const settings = objects.XCBuildConfiguration[value].buildSettings;
+      const previous = settings.SWIFT_ACTIVE_COMPILATION_CONDITIONS ?? '$(inherited)';
+      const conditions = Array.isArray(previous) ? previous : previous.replace(/^"|"$/g, '').split(/\s+/);
+      settings.SWIFT_ACTIVE_COMPILATION_CONDITIONS = '"' + [...new Set([...conditions, 'LOCALSYNC_APP'])].join(' ') + '"';
+    }
     const dependencies = objects.PBXTargetDependency ??= {};
     objects.PBXContainerItemProxy ??= {};
     const linked = new Set(app.firstTarget.dependencies.map(({ value }) => dependencies[value]?.target));
