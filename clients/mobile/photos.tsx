@@ -7,6 +7,7 @@ import { Images } from 'lucide-react-native';
 import type { FileEntry, Session } from '../../shared/sync';
 import { loadAttachment, openAttachment } from './files';
 import { iconSize, ThemeContext } from './theme';
+import { CloseButton } from './CloseButton';
 
 export function isPhoto(entry: FileEntry) {
   return /\.(png|jpe?g|webp|gif|heic|heif|avif|bmp|tiff?)$/i.test(entry.file_name);
@@ -93,10 +94,7 @@ export function PhotoViewer({ file, reduceMotion, close, onFallbackError }: {
           <StatusBar barStyle="light-content" />
           <View style={styles.photoHeader}>
             <Text numberOfLines={1} style={styles.photoName}>{file.name}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Закрыть просмотр"
-              onPress={() => setVisible(false)} style={styles.photoClose}>
-              <Text style={styles.photoTitle}>Готово</Text>
-            </Pressable>
+            <CloseButton label="Закрыть просмотр" onPress={() => setVisible(false)} media />
           </View>
           <View style={styles.feed} onLayout={({ nativeEvent: { layout } }) => setSize({ width: layout.width, height: layout.height })}>
             {unavailable ? (

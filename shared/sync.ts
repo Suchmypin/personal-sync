@@ -125,10 +125,14 @@ export class Sync {
         const failure = await response.json().catch(() => ({}));
         throw new HttpError(response.status, failure.code ?? 'http_error');
       }
-      return (await response.json()) as T;
+      return response.status === 204 ? undefined as T : (await response.json()) as T;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  async latestText(session: Session) {
+    return this.request<TextEntry | undefined>('/v1/entries/latest', session);
   }
 
   async load() {

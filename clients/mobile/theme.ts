@@ -64,7 +64,8 @@ const isIOS = Platform.OS === 'ios';
 
 const iosLight = { ...light, ...iosDesign.light };
 const iosDark = { ...dark, ...iosDesign.dark };
-const ui = iosDesign.size;
+export const metrics = iosDesign.size;
+const ui = metrics;
 export const iconSize = iosDesign.icons;
 
 export type StatusTone = 'neutral' | 'success' | 'warning' | 'info' | 'error';
@@ -77,9 +78,15 @@ function makeTheme(colors: typeof light, dark: boolean) {
   const panel = {
     backgroundColor: colors.panel, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
   };
-  const button = {
-    minHeight: ui.target, borderRadius: ui.controlRadius, paddingVertical: 10, paddingHorizontal: 14,
-  };
+  const centered = { alignItems: 'center', justifyContent: 'center' } as const;
+  const control = { minHeight: ui.target, borderRadius: ui.controlRadius, ...centered };
+  const button = { ...control, paddingVertical: 10, paddingHorizontal: 12 };
+  const iconButton = { ...control, width: ui.target };
+  const outlinedControl = { ...panel, backgroundColor: colors.control };
+  const headerRow = {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingVertical: ui.gap, paddingHorizontal: ui.gutter, gap: ui.gap,
+  } as const;
 
   const styles = StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
@@ -128,7 +135,7 @@ function makeTheme(colors: typeof light, dark: boolean) {
     pasteFallback: { minHeight: 50, backgroundColor: colors.primary, borderRadius: 12, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
     attach: { minWidth: 88, minHeight: 50, paddingHorizontal: 11, backgroundColor: colors.control, borderRadius: 12, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
     copyLatest: { flex: 1, minHeight: 44, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 12, paddingVertical: 8 },
-    copyLatestPressed: { opacity: 0.83 },
+    actionPressed: { opacity: 0.83 },
     copyLatestLabel: { flexShrink: 1, textAlign: 'center', fontSize: 15, fontWeight: '600', color: '#fff' },
     addButton: { width: 48, minHeight: 44, borderRadius: 8, backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
     composerContent: { flex: 1, gap: 12, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10 },
@@ -154,7 +161,7 @@ function makeTheme(colors: typeof light, dark: boolean) {
     settingsContent: isIOS ? { paddingHorizontal: 20, paddingBottom: 24, gap: 24 } : { padding: 14, gap: 10 },
     settingsCard: { backgroundColor: colors.panel, borderRadius: isIOS ? 12 : 15, overflow: 'hidden' },
     settingsRow: { minHeight: isIOS ? 48 : 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 9 },
-    settingIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.control, borderRadius: 10 },
+    settingIcon: { ...centered, width: 36, height: 36, backgroundColor: colors.control, borderRadius: ui.controlRadius },
     settingsSeparator: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hovered },
     settingsPressed: { backgroundColor: colors.hovered },
     settingsSection: { color: colors.muted, fontSize: 13, marginHorizontal: 14, marginBottom: 7 },
@@ -174,16 +181,16 @@ function makeTheme(colors: typeof light, dark: boolean) {
     feedTools: { paddingHorizontal: ui.gutter, paddingTop: 12, paddingBottom: 6, gap: 6 },
     sectionTitle: { color: colors.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
     historyToolbar: { flexDirection: 'row', alignItems: 'stretch', gap: ui.gap },
-    historySearch: { ...panel, flex: 1, minWidth: 0, minHeight: ui.target, borderRadius: ui.controlRadius, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, gap: ui.gap },
-    historyInput: { flex: 1, minWidth: 0, minHeight: ui.target, paddingVertical: 8, paddingRight: 8, color: colors.text, fontSize: 16 },
-    searchClear: { width: ui.target, height: ui.target, borderRadius: ui.controlRadius, alignItems: 'center', justifyContent: 'center' },
+    historySearch: { ...control, ...panel, flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, gap: ui.gap },
+    historyInput: { flex: 1, minWidth: 0, minHeight: ui.target - 2, paddingVertical: ui.gap, paddingRight: ui.gap, color: colors.text, fontSize: 16 },
+    searchClear: { ...iconButton, minHeight: ui.target - 2 },
     historySegments: { flexDirection: 'row', gap: 2, padding: 2, borderRadius: ui.controlRadius, backgroundColor: colors.control },
     historyFilterPanel: { ...panel, gap: 6, padding: 6, borderRadius: ui.rowRadius },
     historySegment: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10, paddingHorizontal: 2, paddingVertical: 6 },
     historySegmentSelected: { ...panel, ...shadow },
     historySegmentLabel: { color: colors.muted, fontSize: 14, fontWeight: '500', textAlign: 'center' },
     historySegmentLabelSelected: { color: colors.text, fontWeight: '600' },
-    historyFilterButton: { ...panel, minWidth: 48, minHeight: ui.target, borderRadius: ui.controlRadius, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 10 },
+    historyFilterButton: { ...control, ...outlinedControl, minWidth: ui.target, flexDirection: 'row', gap: ui.gap, paddingHorizontal: 10 },
     historyFilterCount: { color: colors.text, fontSize: ui.detailText, fontWeight: '600', fontVariant: ['tabular-nums'] },
     emptyCard: { ...panel, alignItems: 'flex-start', borderRadius: 20, padding: 16, gap: ui.gap },
     description: { color: colors.muted, fontSize: 14, lineHeight: 20 },
@@ -200,7 +207,9 @@ function makeTheme(colors: typeof light, dark: boolean) {
     formPanel: { ...panel, borderRadius: ui.panelRadius, padding: 16, gap: 12 },
     field: { gap: 6 },
     fieldLabel: { color: colors.text, fontSize: 14, fontWeight: '600' },
-    modalIcon: { ...panel, width: ui.target, height: ui.target, borderRadius: ui.controlRadius, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.control },
+    modalIcon: { ...iconButton, ...outlinedControl },
+    mediaIcon: { ...iconButton, backgroundColor: iosDesign.light.mediaControl },
+    mediaIconPressed: { opacity: 0.8 },
     modalIconPressed: { backgroundColor: colors.hovered },
     dockSurface: {
       ...panel, ...shadow, borderRadius: ui.panelRadius, padding: 6,
@@ -214,21 +223,18 @@ function makeTheme(colors: typeof light, dark: boolean) {
         ...panel, ...shadow, marginHorizontal: ui.gutter, marginTop: 6, borderRadius: ui.panelRadius, padding: 14,
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
       },
-      settingsButton: {
-        ...panel, width: ui.target, height: ui.target, borderRadius: ui.controlRadius, backgroundColor: colors.control,
-        alignItems: 'center', justifyContent: 'center',
-      },
+      settingsButton: { ...iconButton, ...outlinedControl },
       feedContent: { paddingHorizontal: ui.gutter, paddingTop: 4, paddingBottom: 12 },
       button: { ...button, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
       secondary: { ...panel, backgroundColor: colors.control },
       actions: { gap: ui.gap, marginBottom: 12 },
       input: { ...panel, borderRadius: ui.controlRadius, minHeight: ui.target, padding: 12, color: colors.text, fontSize: 16 },
       entry: { ...panel, borderRadius: ui.rowRadius, marginBottom: 8 },
-      entryRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 6 },
-      entryHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 10, minHeight: 60, borderRadius: ui.rowRadius },
+      entryRow: { flexDirection: 'row', alignItems: 'center', paddingRight: ui.gap / 2 },
+      entryHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: ui.gap, padding: ui.gap, minHeight: 64 },
       entryBody: { flex: 1, minWidth: 0 },
-      cardIcon: { width: ui.target, height: ui.target, borderRadius: ui.controlRadius, alignItems: 'center', justifyContent: 'center' },
-      copyChip: { width: ui.target, height: ui.target, borderRadius: ui.controlRadius, alignItems: 'center', justifyContent: 'center' },
+      cardIcon: iconButton,
+      copyChip: iconButton,
       thumbnail: { width: 38, height: 38, borderRadius: ui.controlRadius, overflow: 'hidden', backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
       photoThumbnail: { width: ui.target, height: ui.target, borderRadius: ui.controlRadius, overflow: 'hidden', backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
       text: { color: colors.text, fontSize: ui.bodyText },
@@ -236,29 +242,27 @@ function makeTheme(colors: typeof light, dark: boolean) {
       status: { color: colors.muted, marginVertical: 4, lineHeight: 20 },
       scanner: { flex: 1, gap: 12, paddingHorizontal: ui.gutter, paddingTop: 16 },
       camera: { flex: 1, maxHeight: 420, backgroundColor: colors.notice, borderRadius: ui.panelRadius, overflow: 'hidden' },
-      dock: { paddingTop: 4, paddingBottom: 6, paddingHorizontal: ui.gutter, backgroundColor: colors.background },
+      dock: { paddingTop: 4, paddingBottom: ui.gap, paddingHorizontal: ui.gutter, backgroundColor: colors.background },
       primaryActions: { flexDirection: 'row', alignItems: 'stretch', gap: 6 },
       copyLatest: { ...button, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: ui.gap },
       copyLatestLabel: { flexShrink: 1, textAlign: 'center', fontSize: ui.bodyText, fontWeight: '600' },
-      addButton: { ...panel, width: ui.target, minHeight: ui.target, borderRadius: ui.controlRadius, backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
+      addButton: { ...iconButton, ...outlinedControl },
       sourceOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(24,24,26,0.28)' },
       sourcePanel: { ...panel, maxHeight: '85%', borderTopLeftRadius: ui.sheetRadius, borderTopRightRadius: ui.sheetRadius, paddingTop: 12, paddingHorizontal: ui.gutter, paddingBottom: 12 },
-      sourceHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingBottom: 12 },
+      sourceHeader: { ...headerRow, paddingHorizontal: 0, paddingTop: 0 },
       sourceRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, paddingHorizontal: 8, borderRadius: ui.controlRadius },
       sourceSeparator: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
       notice: {
-        position: 'absolute', bottom: '100%', alignSelf: 'center', marginBottom: 8, zIndex: 2,
-        maxWidth: '94%', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: ui.gap,
-        borderRadius: ui.rowRadius, paddingVertical: 10, paddingHorizontal: 12, backgroundColor: colors.notice,
-        borderWidth: StyleSheet.hairlineWidth, borderColor: '#484848', ...shadow,
+        flexDirection: 'row', alignItems: 'center', gap: ui.gap, marginBottom: ui.gap,
+        borderRadius: ui.controlRadius, paddingVertical: ui.gap, paddingHorizontal: 12,
       },
-      noticeText: { flexShrink: 1, color: '#ffffff', fontSize: 14 },
+      noticeText: { flexShrink: 1, fontSize: ui.bodyText },
       settingsSheet: { flex: 1, backgroundColor: colors.background },
-      settingsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, paddingHorizontal: ui.gutter, gap: 12 },
+      settingsHeader: headerRow,
       settingsContent: { paddingHorizontal: ui.gutter, paddingTop: 8, paddingBottom: 24, gap: 24 },
       settingsCard: { ...panel, borderRadius: ui.panelRadius, overflow: 'hidden' },
-      settingsRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 8 },
-      settingIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.control, borderRadius: 10 },
+      settingsRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: ui.gap, paddingHorizontal: 12, paddingVertical: ui.gap },
+      settingIcon: { ...centered, width: 36, height: 36, backgroundColor: colors.control, borderRadius: ui.controlRadius },
       settingsSeparator: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
       settingsPressed: { backgroundColor: colors.hovered },
       settingsSection: { color: colors.muted, fontSize: 13, marginHorizontal: 5, marginBottom: 8 },
@@ -270,7 +274,8 @@ function makeTheme(colors: typeof light, dark: boolean) {
       composerInput: { flex: 1, textAlignVertical: 'top', fontSize: 17, padding: 16 },
       composerSend: { ...button, flex: 1, flexDirection: 'row', gap: ui.gap, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
       photoScreen: { flex: 1, backgroundColor: iosDesign.light.media },
-      photoHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: ui.gutter, minHeight: 56 },
+      photoHeader: headerRow,
+      photoName: { flex: 1, minWidth: 0, color: iosDesign.light.mediaInk, fontSize: ui.bodyText },
       photoClose: { minHeight: ui.target, justifyContent: 'center', borderRadius: ui.controlRadius, backgroundColor: iosDesign.light.mediaControl, paddingHorizontal: 12 },
     } : {}),
   });

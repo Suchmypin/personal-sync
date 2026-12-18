@@ -66,7 +66,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         super.viewDidLoad()
         launchLog.notice("Share controller loaded")
         view.backgroundColor = LocalSyncDesign.background
-        serverStatus.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
+        serverStatus.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: LocalSyncDesign.labelText, weight: .semibold))
         serverStatus.accessibilityTraits.insert(.header)
         serverStatus.adjustsFontForContentSizeCategory = true
         serverStatus.numberOfLines = 0
@@ -76,7 +76,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         serverEndpoint.lineBreakMode = .byCharWrapping
         serverEndpoint.textColor = LocalSyncDesign.muted
         serverStatusIcon.contentMode = .center
-        serverStatusIcon.widthAnchor.constraint(equalToConstant: 16).isActive = true
+        serverStatusIcon.widthAnchor.constraint(equalToConstant: LocalSyncDesign.statusIcon).isActive = true
         serverStatusIcon.accessibilityElementsHidden = true
         serverBadge.addArrangedSubview(serverStatusIcon)
         serverBadge.addArrangedSubview(serverStatus)
@@ -84,7 +84,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         serverBadge.spacing = 6
         serverBadge.isLayoutMarginsRelativeArrangement = true
         serverBadge.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 5, leading: 9, bottom: 5, trailing: 9)
-        serverBadge.layer.cornerRadius = 13
+        serverBadge.layer.cornerRadius = LocalSyncDesign.controlRadius
         updateServerStatus(Connection.load())
         status.numberOfLines = 0
         status.textColor = LocalSyncDesign.muted
@@ -94,9 +94,9 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         sendStyle.title = "Отправить"
         sendStyle.cornerStyle = .fixed
         sendStyle.background.cornerRadius = LocalSyncDesign.controlRadius
-        sendStyle.baseBackgroundColor = LocalSyncDesign.text
+        sendStyle.baseBackgroundColor = LocalSyncDesign.primary
         sendStyle.baseForegroundColor = LocalSyncDesign.onPrimary
-        sendStyle.image = UIImage(systemName: "tray.and.arrow.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: LocalSyncDesign.actionIcon, weight: .semibold))
+        sendStyle.image = LocalSyncIcon.image(.upload, size: LocalSyncDesign.actionIcon)
         let semibold = UIConfigurationTextAttributesTransformer { incoming in
             var attributes = incoming
             attributes.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: LocalSyncDesign.bodyText, weight: .semibold))
@@ -107,13 +107,13 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         sendStyle.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
         send.configuration = sendStyle
         var cancelStyle = UIButton.Configuration.filled()
-        cancelStyle.title = "Отмена"
-        cancelStyle.titleTextAttributesTransformer = semibold
+        cancelStyle.image = LocalSyncIcon.image(.close, size: LocalSyncDesign.actionIcon)
+        cancel.accessibilityLabel = "Закрыть"
         cancelStyle.cornerStyle = .fixed
         cancelStyle.background.cornerRadius = LocalSyncDesign.controlRadius
         cancelStyle.baseBackgroundColor = LocalSyncDesign.control
         cancelStyle.baseForegroundColor = LocalSyncDesign.text
-        cancelStyle.contentInsets = sendStyle.contentInsets
+        cancelStyle.contentInsets = .zero
         cancel.configuration = cancelStyle
         preview.axis = .vertical
         preview.spacing = 8
@@ -138,9 +138,8 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         statusRow.alignment = .center
         statusRow.spacing = 8
         let actions = UIStackView(arrangedSubviews: [cancel, send])
-        actions.axis = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? .vertical : .horizontal
-        actions.distribution = .fillEqually
-        actions.spacing = 10
+        actions.alignment = .center
+        actions.spacing = LocalSyncDesign.gap
         let footer = UIStackView(arrangedSubviews: [statusRow, indicator, actions])
         footer.axis = .vertical
         footer.spacing = 12
@@ -154,7 +153,8 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         footer.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             send.heightAnchor.constraint(greaterThanOrEqualToConstant: LocalSyncDesign.target),
-            cancel.heightAnchor.constraint(greaterThanOrEqualToConstant: LocalSyncDesign.target),
+            cancel.widthAnchor.constraint(equalToConstant: LocalSyncDesign.target),
+            cancel.heightAnchor.constraint(equalToConstant: LocalSyncDesign.target),
             scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -12),
             scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
@@ -163,7 +163,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
             content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -LocalSyncDesign.gutter),
             content.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: LocalSyncDesign.gutter),
             content.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -LocalSyncDesign.gutter),
-            content.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40),
+            content.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -2 * LocalSyncDesign.gutter),
             footer.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: LocalSyncDesign.gutter),
             footer.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -LocalSyncDesign.gutter),
             footer.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
@@ -171,19 +171,19 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         send.isEnabled = false
     }
 
-    private func setServerBadge(_ label: String, icon: String, ink: UIColor, fill: UIColor) {
+    private func setServerBadge(_ label: String, icon: LocalSyncIcon, ink: UIColor, fill: UIColor) {
         serverStatus.text = label
         serverStatus.textColor = ink
-        serverStatusIcon.image = UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: LocalSyncDesign.statusIcon, weight: .semibold))
+        serverStatusIcon.image = LocalSyncIcon.image(icon, size: LocalSyncDesign.statusIcon)
         serverStatusIcon.tintColor = ink
         serverBadge.backgroundColor = fill
     }
 
     private func updateServerStatus(_ connection: Connection?) {
         if connection == nil {
-            setServerBadge("Не подключено", icon: "info.circle", ink: LocalSyncDesign.muted, fill: LocalSyncDesign.control)
+            setServerBadge("Не подключено", icon: .info, ink: LocalSyncDesign.muted, fill: LocalSyncDesign.control)
         } else {
-            setServerBadge("Сервер настроен", icon: "checkmark.circle", ink: LocalSyncDesign.success, fill: LocalSyncDesign.copySuccessFill)
+            setServerBadge("Настроено", icon: .circleCheck, ink: LocalSyncDesign.success, fill: LocalSyncDesign.copySuccessFill)
         }
         serverEndpoint.text = connection?.displayEndpoint
         serverEndpoint.isHidden = serverEndpoint.text == nil
@@ -679,7 +679,8 @@ private final class AttachmentPhotoViewController: UIViewController, UIScrollVie
     private func control(_ symbol: String, label: String, action: @escaping () -> Void) -> UIButton {
         let button = UIButton(type: .system)
         var style = UIButton.Configuration.filled()
-        style.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: LocalSyncDesign.actionIcon, weight: .semibold))
+        style.image = symbol == "xmark" ? LocalSyncIcon.image(.close, size: LocalSyncDesign.actionIcon)
+            : UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: LocalSyncDesign.actionIcon, weight: .semibold))
         style.baseForegroundColor = LocalSyncDesign.mediaInk
         style.baseBackgroundColor = LocalSyncDesign.mediaControl
         style.cornerStyle = .fixed

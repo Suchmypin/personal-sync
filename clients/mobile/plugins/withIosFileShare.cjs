@@ -42,11 +42,13 @@ module.exports = function withIosFileShare(config) {
   const source = 'FileShareController.swift';
   const trustSource = 'ServerTrust.swift';
   const connection = 'Connection.swift';
-  const widgetCopies = { 'WidgetConnection.swift': connection, 'WidgetServerTrust.swift': trustSource };
+  const icons = 'LocalSyncIcon.swift';
+  const widgetIcons = 'WidgetIcon.swift';
+  const widgetCopies = { [widgetIcons]: icons, 'WidgetConnection.swift': connection, 'WidgetServerTrust.swift': trustSource };
   const shareDesign = 'ShareDesign.swift';
   const widgetDesign = 'WidgetDesign.swift';
-  const shareSources = [source, connection, trustSource, shareDesign];
-  const widgetSources = ['ClipboardActions.swift', 'ClipboardWidget.swift', ...Object.keys(widgetCopies), widgetDesign];
+  const shareSources = [source, connection, trustSource, shareDesign, icons];
+  const widgetSources = ['ClipboardWidget.swift', ...Object.keys(widgetCopies), widgetDesign];
   const groups = 'com.apple.security.application-groups';
   const group = 'group.app.personalsync.shared';
   config = withEntitlementsPlist(config, (mod) => {

@@ -2,13 +2,13 @@ import { useContext, useEffect, useState } from 'react';
 import { AppState, ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
-import { ArrowUp, ClipboardPaste } from 'lucide-react-native';
+import { ClipboardPaste, Upload } from 'lucide-react-native';
 import { iconSize, ThemeContext } from './theme';
 import { CloseButton } from './CloseButton';
 
 const maxTextBytes = 256 * 1024;
 
-function exceedsTextLimit(text: string) {
+export function exceedsTextLimit(text: string) {
   let bytes = 0;
   for (const character of text) {
     const code = character.codePointAt(0) ?? 0;
@@ -110,10 +110,10 @@ export function TextComposer({ visible, reduceMotion, close, send }: {
             <View style={styles.composerActions}>
               <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canAct, busy: !!operation }}
                 disabled={!canAct} onPress={() => void (shouldPaste ? paste() : submit())}
-                style={({ pressed }) => [styles.composerSend, !canAct && styles.disabled, pressed && styles.copyLatestPressed]}>
+                style={({ pressed }) => [styles.composerSend, !canAct && styles.disabled, pressed && styles.actionPressed]}>
                 {operation ? <ActivityIndicator size="small" color={colors.onPrimary} /> : shouldPaste
                   ? <ClipboardPaste size={iconSize.action} color={colors.onPrimary} />
-                  : <ArrowUp size={iconSize.action} color={colors.onPrimary} />}
+                  : <Upload size={iconSize.action} color={colors.onPrimary} />}
                 <Text style={styles.buttonText}>{operation === 'sending' ? 'Добавляем…' : operation === 'pasting' ? 'Вставляем…' : shouldPaste ? 'Вставить' : 'Отправить'}</Text>
               </Pressable>
             </View>
