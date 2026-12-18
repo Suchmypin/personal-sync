@@ -584,7 +584,7 @@ private final class AttachmentPhotoViewController: UIViewController, UIScrollVie
     private let imageView = UIImageView()
     private let missingPhoto = UILabel()
     private lazy var previous = control("chevron.left", label: "Предыдущая фотография") { [weak self] in self?.move(-1) }
-    private lazy var next = control("chevron.right", label: "Следующая фотография") { [weak self] in self?.move(1) }
+    private lazy var nextPhotoButton = control("chevron.right", label: "Следующая фотография") { [weak self] in self?.move(1) }
 
     init(files: [Attachment], initialIndex: Int) {
         self.files = files
@@ -631,7 +631,7 @@ private final class AttachmentPhotoViewController: UIViewController, UIScrollVie
         missingPhoto.textAlignment = .center
         imageScroll.addSubview(imageView)
 
-        let footer = UIStackView(arrangedSubviews: [previous, next])
+        let footer = UIStackView(arrangedSubviews: [previous, nextPhotoButton])
         footer.spacing = 12
         footer.isHidden = files.count <= 1
 
@@ -694,7 +694,7 @@ private final class AttachmentPhotoViewController: UIViewController, UIScrollVie
         imageView.image = imagePreview(file.url, maxPixels: 2400)
         missingPhoto.isHidden = imageView.image != nil
         previous.isEnabled = index > 0
-        next.isEnabled = index + 1 < files.count
+        nextPhotoButton.isEnabled = index + 1 < files.count
     }
 
     private func control(_ symbol: String, label: String, action: @escaping () -> Void) -> UIButton {
