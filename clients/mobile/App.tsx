@@ -10,7 +10,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
 import type { File } from 'expo-file-system';
 import { Image as CachedImage } from 'expo-image';
-import { Check, ChevronRight, CircleAlert, CircleCheck, ClipboardList, ClipboardPlus, Clock3, Copy, Download, FileText, FolderOpen, Images, Info, LogOut, MessageSquare, Monitor, Moon, Paperclip, Send, Settings, Sun, Type, X } from 'lucide-react-native';
+import { Check, ChevronRight, CircleAlert, CircleCheck, ClipboardList, ClipboardPlus, Clock3, Copy, Download, FileText, FolderOpen, Images, Info, LogOut, MessageSquare, Monitor, Moon, Paperclip, Settings, SquarePen, Sun, Type, X } from 'lucide-react-native';
 import { formatSize, makeStorage, message, Sync, type Entry, type FileEntry, type Session } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
 import { chooseDocuments, choosePhotos, clearReceivedFiles, loadAttachment, localFiles, openAttachment, reserveFiles, setServerTrust } from './files';
@@ -538,7 +538,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
             </View>
           )}
           {isIOS && <HistoryTools query={query} filter={filter} resultCount={entries.length}
-            reduceMotion={reduceMotion} onQuery={setQuery} onFilter={setFilter} />}
+            onQuery={setQuery} onFilter={setFilter} />}
           <FlatList
             style={styles.feed}
             contentContainerStyle={styles.feedContent}
@@ -606,7 +606,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
                   accessibilityState={{ expanded: fileOptions, disabled: fileBusy }}
                   disabled={fileBusy} onPress={() => setFileOptions(true)}
                   style={({ pressed }) => [styles.addButton, pressed && styles.attachSelected, fileBusy && styles.disabled]}>
-                  {fileBusy ? <ActivityIndicator size="small" color={accent} /> : <Send size={iconSize.object} color={accent} />}
+                  {fileBusy ? <ActivityIndicator size="small" color={accent} /> : <SquarePen size={iconSize.object} color={accent} />}
                 </Pressable>
               </View>
             ) : (

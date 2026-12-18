@@ -84,7 +84,7 @@ final class FileShareController: UIViewController {
         sendStyle.background.cornerRadius = 12
         sendStyle.baseBackgroundColor = Self.ink
         sendStyle.baseForegroundColor = Self.onPrimary
-        sendStyle.image = UIImage(systemName: "paperplane")
+        sendStyle.image = UIImage(systemName: "arrow.up")
         sendStyle.imagePadding = 8
         sendStyle.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
         send.configuration = sendStyle

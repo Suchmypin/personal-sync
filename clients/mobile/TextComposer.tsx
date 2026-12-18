@@ -2,7 +2,7 @@ import { useContext, useEffect, useState } from 'react';
 import { AppState, ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
-import { ClipboardPaste, Send, X } from 'lucide-react-native';
+import { ArrowUp, ClipboardPaste, X } from 'lucide-react-native';
 import { iconSize, ThemeContext } from './theme';
 
 const maxTextBytes = 256 * 1024;
@@ -116,7 +116,7 @@ export function TextComposer({ visible, reduceMotion, close, send }: {
                 style={({ pressed }) => [styles.composerSend, !canAct && styles.disabled, pressed && styles.copyLatestPressed]}>
                 {operation ? <ActivityIndicator size="small" color={colors.onPrimary} /> : shouldPaste
                   ? <ClipboardPaste size={iconSize.action} color={colors.onPrimary} />
-                  : <Send size={iconSize.action} color={colors.onPrimary} />}
+                  : <ArrowUp size={iconSize.action} color={colors.onPrimary} />}
                 <Text style={styles.buttonText}>{operation === 'sending' ? 'Добавляем…' : operation === 'pasting' ? 'Вставляем…' : shouldPaste ? 'Вставить' : 'Отправить'}</Text>
               </Pressable>
             </View>
