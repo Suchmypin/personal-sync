@@ -539,7 +539,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200, 201: return
         case 401:
-            setServerBadge("Доступ отозван", icon: "exclamationmark.circle", ink: LocalSyncDesign.error, fill: LocalSyncDesign.errorFill)
+            setServerBadge("Доступ отозван", icon: .circleAlert, ink: LocalSyncDesign.error, fill: LocalSyncDesign.errorFill)
             send.isHidden = true
             throw ShareFailure("Подключение отозвано. Подключись заново в LocalSync.")
         case 413:

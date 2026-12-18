@@ -2,7 +2,7 @@ import UIKit
 
 // Lucide 24 × 24 paths, ISC license. The app uses the same icons from lucide-react-native.
 enum LocalSyncIcon: Equatable {
-    case upload, copy, close, circleCheck, info
+    case upload, copy, close, circleCheck, circleAlert, info
 
     static func image(_ icon: Self, size: CGFloat) -> UIImage {
         let path = UIBezierPath()
@@ -32,10 +32,13 @@ enum LocalSyncIcon: Equatable {
         case .close:
             line([(18, 6), (6, 18)])
             line([(6, 6), (18, 18)])
-        case .circleCheck, .info:
+        case .circleCheck, .circleAlert, .info:
             path.append(UIBezierPath(ovalIn: CGRect(x: 2, y: 2, width: 20, height: 20)))
             if icon == .circleCheck {
                 line([(16, 9), (10.5, 14.5), (8, 12)])
+            } else if icon == .circleAlert {
+                line([(12, 8), (12, 12)])
+                line([(12, 16), (12.01, 16)])
             } else {
                 line([(12, 16), (12, 12)])
                 line([(12, 8), (12.01, 8)])
