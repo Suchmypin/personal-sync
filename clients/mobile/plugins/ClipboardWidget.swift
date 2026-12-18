@@ -1,5 +1,6 @@
 import AppIntents
 import SwiftUI
+import UIKit
 import WidgetKit
 
 private struct ClipboardEntry: TimelineEntry {
@@ -37,26 +38,33 @@ struct ClipboardWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "LocalSyncClipboard", provider: ClipboardProvider()) { entry in
             VStack(alignment: .leading, spacing: 5) {
-                Text("LocalSync").font(.subheadline.weight(.semibold))
+                Label("LocalSync", systemImage: "doc.on.clipboard")
+                    .font(.subheadline.weight(.semibold))
+                    .labelStyle(.titleAndIcon)
                 Text(entry.status)
-                    .font(.caption.monospaced())
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .invalidatableContent()
                 Spacer(minLength: 0)
                 Button(intent: CopyLatestIntent()) {
                     Label("Копировать", systemImage: "doc.on.doc")
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .background(Color.primary, in: RoundedRectangle(cornerRadius: 10))
                 }
                 .accessibilityLabel("Копировать последнее сообщение")
                 Button(intent: SendClipboardIntent()) {
                     Label("Из буфера", systemImage: "paperplane")
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
                 }
                 .accessibilityLabel("Отправить текст из буфера")
             }
             .font(.caption.weight(.medium))
-            .buttonStyle(.bordered)
+            .buttonStyle(.plain)
             .containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("Буфер LocalSync")

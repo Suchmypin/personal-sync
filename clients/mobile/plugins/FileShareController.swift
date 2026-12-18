@@ -43,48 +43,68 @@ final class FileShareController: UIViewController {
     private var didPrepare = false
     private var photoPreview: Progress?
     private var photo: UIImage?
-    private let accent: UIColor = .systemGreen
-    private let surface: UIColor = .systemBackground
-    private let ink: UIColor = .label
-    private let muted: UIColor = .secondaryLabel
+    private static let surface = adaptive(light: 0xf3f3f3, dark: 0x121213)
+    private static let panel = adaptive(light: 0xffffff, dark: 0x1e1e20)
+    private static let control = adaptive(light: 0xf1f1f1, dark: 0x2a2a2d)
+    private static let ink = adaptive(light: 0x181819, dark: 0xf4f4f5)
+    private static let muted = adaptive(light: 0x5f5f61, dark: 0xb7b7bd)
+    private static let onPrimary = adaptive(light: 0xffffff, dark: 0x18181a)
+    private static let success = adaptive(light: 0x116442, dark: 0xa3e6ba)
+    private static let errorInk = adaptive(light: 0xa12c3c, dark: 0xffb2b9)
+
+    private static func adaptive(light: UInt32, dark: UInt32) -> UIColor {
+        UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(
+                red: CGFloat((rgb >> 16) & 255) / 255,
+                green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255,
+                alpha: 1
+            )
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         launchLog.notice("Share controller loaded")
-        view.backgroundColor = surface
-        titleLabel.text = "LocalSync"
-        titleLabel.font = .preferredFont(forTextStyle: .headline)
-        titleLabel.textColor = ink
+        view.backgroundColor = Self.surface
+        titleLabel.text = "Отправить в LocalSync"
+        titleLabel.font = .preferredFont(forTextStyle: .title2)
+        titleLabel.textColor = Self.ink
+        titleLabel.accessibilityTraits.insert(.header)
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.numberOfLines = 0
         status.numberOfLines = 0
-        status.textColor = muted
+        status.textColor = Self.muted
         status.font = .preferredFont(forTextStyle: .footnote)
         status.adjustsFontForContentSizeCategory = true
         var sendStyle = UIButton.Configuration.filled()
         sendStyle.title = "Отправить"
         sendStyle.cornerStyle = .fixed
-        sendStyle.background.cornerRadius = 8
-        sendStyle.baseBackgroundColor = accent
-        sendStyle.baseForegroundColor = .white
+        sendStyle.background.cornerRadius = 12
+        sendStyle.baseBackgroundColor = Self.ink
+        sendStyle.baseForegroundColor = Self.onPrimary
+        sendStyle.image = UIImage(systemName: "paperplane")
+        sendStyle.imagePadding = 8
         sendStyle.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
         send.configuration = sendStyle
         var cancelStyle = UIButton.Configuration.filled()
         cancelStyle.title = "Отмена"
         cancelStyle.cornerStyle = .fixed
-        cancelStyle.background.cornerRadius = 8
-        cancelStyle.baseBackgroundColor = .secondarySystemBackground
-        cancelStyle.baseForegroundColor = ink
+        cancelStyle.background.cornerRadius = 12
+        cancelStyle.baseBackgroundColor = Self.control
+        cancelStyle.baseForegroundColor = Self.ink
         cancelStyle.contentInsets = sendStyle.contentInsets
         cancel.configuration = cancelStyle
         preview.axis = .vertical
         preview.spacing = 8
         preview.isLayoutMarginsRelativeArrangement = true
         preview.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
-        preview.backgroundColor = .secondarySystemBackground
-        preview.layer.cornerRadius = 8
+        preview.backgroundColor = Self.panel
+        preview.layer.cornerRadius = 20
         preview.isHidden = true
-        indicator.progressTintColor = accent
+        indicator.progressTintColor = Self.ink
+        indicator.trackTintColor = Self.control
         indicator.isHidden = true
         send.addTarget(self, action: #selector(startUpload), for: .touchUpInside)
         cancel.addTarget(self, action: #selector(close), for: .touchUpInside)
@@ -95,6 +115,7 @@ final class FileShareController: UIViewController {
         statusRow.alignment = .center
         statusRow.spacing = 8
         let actions = UIStackView(arrangedSubviews: [cancel, send])
+        actions.axis = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? .vertical : .horizontal
         actions.distribution = .fillEqually
         actions.spacing = 10
         let footer = UIStackView(arrangedSubviews: [statusRow, indicator, actions])
@@ -109,6 +130,8 @@ final class FileShareController: UIViewController {
         content.translatesAutoresizingMaskIntoConstraints = false
         footer.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
+            send.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            cancel.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
             scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -12),
             scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
@@ -135,6 +158,7 @@ final class FileShareController: UIViewController {
         let providers = inputs.flatMap { $0.attachments ?? [] }
         let text = inputs.compactMap { $0.attributedContentText?.string }.first
         guard !providers.isEmpty || text?.isEmpty == false else {
+            status.textColor = Self.errorInk
             status.text = "Нет текста или файлов для отправки."
             return
         }
@@ -152,9 +176,9 @@ final class FileShareController: UIViewController {
         if let photo {
             let image = UIImageView(image: photo)
             image.contentMode = .scaleAspectFit
-            image.backgroundColor = surface
+            image.backgroundColor = Self.control
             image.clipsToBounds = true
-            image.layer.cornerRadius = 10
+            image.layer.cornerRadius = 12
             image.isAccessibilityElement = true
             image.accessibilityLabel = "Предпросмотр фото"
             image.heightAnchor.constraint(equalToConstant: 188).isActive = true
@@ -163,7 +187,7 @@ final class FileShareController: UIViewController {
         for name in labels.prefix(3) {
             let label = UILabel()
             label.font = .preferredFont(forTextStyle: .subheadline)
-            label.textColor = ink
+            label.textColor = Self.ink
             label.adjustsFontForContentSizeCategory = true
             label.numberOfLines = 2
             label.lineBreakMode = .byTruncatingMiddle
@@ -173,7 +197,8 @@ final class FileShareController: UIViewController {
         if labels.count > 3 {
             let more = UILabel()
             more.font = .preferredFont(forTextStyle: .footnote)
-            more.textColor = muted
+            more.textColor = Self.muted
+            more.adjustsFontForContentSizeCategory = true
             more.text = "Ещё: \(labels.count - 3)"
             preview.addArrangedSubview(more)
         }
@@ -211,6 +236,7 @@ final class FileShareController: UIViewController {
         photoPreview?.cancel()
         send.isEnabled = false
         activity.startAnimating()
+        status.textColor = Self.muted
         indicator.progress = 0
         indicator.isHidden = false
         progress = Task {
@@ -238,13 +264,15 @@ final class FileShareController: UIViewController {
                     }
                     items.removeFirst()
                     item.removeTemporaryFile()
-                    indicator.setProgress(Float(total - items.count) / Float(total), animated: true)
+                    indicator.setProgress(Float(total - items.count) / Float(total), animated: !UIAccessibility.isReduceMotionEnabled)
                 }
+                status.textColor = Self.success
                 status.text = "Отправлено"
                 extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
             } catch is CancellationError {
                 return
             } catch {
+                status.textColor = Self.errorInk
                 status.text = error.localizedDescription
                 if !items.isEmpty {
                     let labels = items.map { item in

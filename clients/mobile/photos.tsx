@@ -6,7 +6,7 @@ import type { File } from 'expo-file-system';
 import { Images } from 'lucide-react-native';
 import type { FileEntry, Session } from '../../shared/sync';
 import { loadAttachment, openAttachment } from './files';
-import { ThemeContext } from './theme';
+import { iconSize, ThemeContext } from './theme';
 
 export function isPhoto(entry: FileEntry) {
   return /\.(png|jpe?g|webp|gif|heic|heif|avif|bmp|tiff?)$/i.test(entry.file_name);
@@ -49,7 +49,7 @@ export function PhotoThumbnail({ entry, session, visible, online, reduceMotion }
 
   return (
     <View style={styles.photoThumbnail}>
-      {unavailable || (!visible && !uri) || !canLoad ? <Images size={20} color={colors.muted} /> : (
+      {unavailable || (!visible && !uri) || !canLoad ? <Images size={iconSize.object} color={colors.muted} /> : (
         <>
           {uri && <Image
             source={uri}
@@ -71,8 +71,8 @@ export function PhotoThumbnail({ entry, session, visible, online, reduceMotion }
   );
 }
 
-export function PhotoViewer({ file, close, onFallbackError }: {
-  file: File; close: () => void; onFallbackError: () => void;
+export function PhotoViewer({ file, reduceMotion, close, onFallbackError }: {
+  file: File; reduceMotion: boolean; close: () => void; onFallbackError: () => void;
 }) {
   const { styles } = useContext(ThemeContext);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -86,7 +86,7 @@ export function PhotoViewer({ file, close, onFallbackError }: {
   }
 
   return (
-    <Modal visible={visible} animationType="fade" presentationStyle="fullScreen"
+    <Modal visible={visible} animationType={reduceMotion ? 'none' : 'fade'} presentationStyle="fullScreen"
       onRequestClose={() => setVisible(false)} onDismiss={dismiss}>
       <SafeAreaProvider style={styles.photoScreen}>
         <SafeAreaView style={styles.photoScreen}>

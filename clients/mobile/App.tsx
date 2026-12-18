@@ -10,7 +10,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
 import type { File } from 'expo-file-system';
 import { Image as CachedImage } from 'expo-image';
-import { Check, ClipboardPlus, Copy, Download, FileText, FolderOpen, Images, LogOut, Paperclip, Plus, Settings, Type } from 'lucide-react-native';
+import { Check, ChevronRight, CircleAlert, CircleCheck, CirclePlus, ClipboardList, ClipboardPlus, Clock3, Copy, Download, FileText, FolderOpen, Images, Info, LogOut, MessageSquare, Monitor, Moon, Paperclip, Settings, Sun, Type, X } from 'lucide-react-native';
 import { formatSize, makeStorage, message, Sync, type Entry, type FileEntry, type Session } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
 import { chooseDocuments, choosePhotos, clearReceivedFiles, loadAttachment, localFiles, openAttachment, reserveFiles, setServerTrust } from './files';
@@ -19,7 +19,7 @@ import { publishShareSession } from './shareSession';
 import { isPhoto, PhotoThumbnail, PhotoViewer } from './photos';
 import { TextComposer } from './TextComposer';
 import { CopyLatestButton, CopyMark } from './CopyControls';
-import { darkTheme, lightTheme, themePreference, themes, ThemeContext, type Theme } from './theme';
+import { darkTheme, iconSize, lightTheme, themePreference, themes, ThemeContext, type StatusTone, type Theme } from './theme';
 
 const isIOS = Platform.OS === 'ios';
 const canAutoClipboard = Platform.OS === 'android';
@@ -78,6 +78,27 @@ const clipboard = new ClipboardSync(
   },
 );
 const clipboardPreference = 'personal-sync-auto-clipboard';
+const qrReadyMessage = 'Адрес и код заполнены. Нажми «Подключить».';
+const filters = [
+  { value: 'all', label: 'Все' },
+  { value: 'text', label: 'Текст' },
+  { value: 'file', label: 'Файлы' },
+] as const;
+const themeIcons = { auto: Monitor, light: Sun, dark: Moon };
+const statusIcons = { neutral: Info, warning: Clock3, info: Info, success: CircleCheck, error: CircleAlert };
+const entryTime = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+function StatusPill({ label, tone }: { label: string; tone: StatusTone }) {
+  const { styles, tones } = useContext(ThemeContext);
+  const { ink, fill } = tones[tone];
+  const Icon = statusIcons[tone];
+  return (
+    <View style={[styles.statusPill, { backgroundColor: fill }]}>
+      <Icon size={iconSize.status} color={ink} />
+      <Text style={[styles.statusLabel, { color: ink }]}>{label}</Text>
+    </View>
+  );
+}
 
 function AttachmentPreview({ entry, session }: { entry: FileEntry; session: Session | null }) {
   const { colors, styles } = useContext(ThemeContext);
@@ -93,7 +114,7 @@ function AttachmentPreview({ entry, session }: { entry: FileEntry; session: Sess
           style={styles.thumbnailImage}
           onError={() => setUnavailable(true)}
         />
-      ) : <FileText size={23} color={colors.accent} />}
+      ) : <FileText size={isIOS ? iconSize.object : 23} color={isIOS ? colors.muted : colors.accent} />}
     </View>
   );
 }
@@ -121,6 +142,11 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, phot
     : transfer?.state === 'error' ? 'Сбой · Повторить'
     : file ? formatSize(entry.file_size) : undefined;
   const text = file ? entry.file_name : entry.text;
+  const timestamp = Date.parse(entry.created_at);
+  const metadata = [file ? formatSize(entry.file_size) : '', Number.isFinite(timestamp) ? entryTime.format(timestamp) : '']
+    .filter(Boolean).join(' · ');
+  const progress = transfer?.state === 'download' ? transfer.progress : undefined;
+  const transferTone = transfer?.state === 'error' ? 'error' : transfer?.state === 'open' ? 'success' : 'info';
   return (
     <View style={styles.entry}>
       <View style={styles.entryRow}>
@@ -129,16 +155,29 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, phot
           onPress={() => onPress(entry, transfer?.state === 'error' ? transfer.action : 'preview')}
           disabled={working}
           accessibilityRole="button"
-          accessibilityLabel={text}
+          accessibilityLabel={isIOS ? [text, metadata, transfer && caption].filter(Boolean).join(', ') : text}
           accessibilityState={{ busy: working, disabled: working }}
-          accessibilityHint={file ? 'Открывает предпросмотр файла' : 'Копирует текст'}>
+          accessibilityHint={transfer?.state === 'error' ? 'Повторяет действие' : file ? 'Открывает предпросмотр файла' : 'Копирует текст'}>
           {large && session ? (
             <PhotoThumbnail key={session.device_id} entry={entry} session={session}
               visible={photoVisible} online={online} reduceMotion={reduceMotion} />
-          ) : file && <AttachmentPreview key={session?.device_id} entry={entry} session={session} />}
+          ) : file ? <AttachmentPreview key={session?.device_id} entry={entry} session={session} /> : isIOS && (
+            <View style={styles.entryGlyph}><MessageSquare size={iconSize.object} color={muted} /></View>
+          )}
           <View style={styles.entryBody}>
             <Text style={styles.text} numberOfLines={file ? 2 : isIOS ? 3 : 5}>{text}</Text>
-            {caption && <Text numberOfLines={1} style={[styles.meta, transfer?.state === 'error' && styles.errorText]}>{caption}</Text>}
+            {isIOS ? (
+              <View style={styles.entryDetails}>
+                {metadata ? <Text style={styles.meta}>{metadata}</Text> : null}
+                {transfer && caption && <StatusPill label={caption} tone={transferTone} />}
+                {progress !== undefined && (
+                  <View style={styles.transferTrack} accessibilityRole="progressbar"
+                    accessibilityLabel="Загрузка файла" accessibilityValue={{ min: 0, max: 100, now: progress }}>
+                    <View style={[styles.transferBar, { width: `${progress}%` }]} />
+                  </View>
+                )}
+              </View>
+            ) : caption && <Text numberOfLines={1} style={[styles.meta, transfer?.state === 'error' && styles.errorText]}>{caption}</Text>}
           </View>
           {!file && (isIOS ? (
             <CopyMark copied={copied} />
@@ -150,9 +189,9 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, phot
               accessibilityLabel="Скопировать файл" onPress={() => onPress(entry, 'copy')}>
               <CopyMark copied={copied} />
             </Pressable>}
-            <Pressable style={styles.cardIcon} accessibilityRole="button"
+            <Pressable style={({ pressed }) => [styles.cardIcon, isIOS && pressed && styles.entryPressed]} accessibilityRole="button"
               accessibilityLabel="Поделиться файлом или сохранить" onPress={() => onPress(entry, 'share')}>
-              <Download size={19} color={muted} />
+              <Download size={isIOS ? iconSize.action : 19} color={muted} />
             </Pressable>
           </>
         ))}
@@ -170,7 +209,8 @@ function Button({ title, action, disabled = false, secondary = false }: {
       accessibilityRole="button"
       disabled={disabled}
       onPress={action}
-      style={[styles.button, secondary && styles.secondary, disabled && styles.disabled]}
+      accessibilityState={{ disabled }}
+      style={({ pressed }) => [styles.button, secondary && styles.secondary, disabled && styles.disabled, isIOS && pressed && styles.copyLatestPressed]}
     >
       <Text style={secondary ? styles.secondaryText : styles.buttonText}>{title}</Text>
     </Pressable>
@@ -178,7 +218,9 @@ function Button({ title, action, disabled = false, secondary = false }: {
 }
 
 function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => Promise<void> }) {
-  const { colors: { accent, muted }, styles, dark } = useContext(ThemeContext);
+  const { colors, styles, dark } = useContext(ThemeContext);
+  const { accent, muted } = colors;
+  const [filter, setFilter] = useState<(typeof filters)[number]['value']>('all');
   const [, update] = useReducer((current: number) => current + 1, 0);
   const [server, setServer] = useState(lanHost ? `https://${lanHost}:8787` : '');
   const [code, setCode] = useState('');
@@ -199,7 +241,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: { item: Entry }[] }) => {
     setVisiblePreviews(new Set(viewableItems.flatMap(({ item }) => item.kind === 'file' && isPhoto(item) ? [item.id] : [])));
   }).current;
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ label: string; tone: StatusTone }>();
   const [fileFeedback, setFileFeedback] = useState<FileFeedback>();
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const downloading = useRef(false);
@@ -223,6 +265,10 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
       subscription.remove();
     };
   }, []);
+
+  useEffect(() => {
+    if (isIOS && feedback) AccessibilityInfo.announceForAccessibility(feedback);
+  }, [feedback]);
 
   useEffect(() => {
     sync.onUpdate = update;
@@ -278,32 +324,32 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
     };
   }, []);
 
-  function showToast(value: string) {
+  function showToast(value: string, tone: StatusTone = 'neutral') {
     clearTimeout(toastTimer.current);
-    setToast(value);
+    setToast({ label: value, tone });
     toastTimer.current = setTimeout(() => {
-      setToast('');
+      setToast(undefined);
       setCopiedId(undefined);
-    }, 1900);
+    }, tone === 'error' ? 3500 : 1900);
     AccessibilityInfo.announceForAccessibility(value);
   }
 
   function showCopied(id: string, value: string) {
     setCopiedId(id);
     if (isIOS) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    showToast(value);
+    showToast(value, 'success');
   }
 
   const openEntry = useRef((entry: Entry, action: FileAction = 'preview') => {
     if (entry.kind === 'text') {
       void clipboard.copy(entry.text).then(() => {
         showCopied(entry.id, 'Скопировано');
-      }).catch(() => showToast('Не удалось скопировать'));
+      }).catch(() => showToast('Не удалось скопировать', 'error'));
       return;
     }
     if (!sync.session) return;
     if (downloading.current) {
-      showToast('Дождись завершения загрузки');
+      showToast('Дождись завершения загрузки', 'info');
       return;
     }
     downloading.current = true;
@@ -413,7 +459,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
       setCode(payload.code);
       setServerPin(payload.tls_spki_sha256);
       setManualPairing(true);
-      setFeedback('Адрес и код заполнены. Нажми «Подключить».');
+      setFeedback(qrReadyMessage);
     } catch {
       setFeedback('Этот QR-код не подходит. Открой панель Personal Sync и выпусти новый.');
     }
@@ -430,51 +476,93 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
       error: 'Ошибка синхронизации',
     })[sync.connection];
 
+  const settingsDisabled = !!fileFeedback && fileFeedback.state !== 'error';
+  const connectionTone: StatusTone = busy ? 'info' : !sync.session ? 'neutral' : connected ? 'success'
+    : sync.connection === 'checking' ? 'info' : 'error';
+  const entries = isIOS && filter !== 'all'
+    ? sync.cache.entries.filter((entry) => entry.kind === filter)
+    : sync.cache.entries;
+  const notice = toast ?? (feedback ? { label: feedback, tone: 'error' as const } : undefined);
+  const NoticeIcon = notice && statusIcons[notice.tone];
+
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
       {isIOS && !photo && <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />}
       <SafeAreaView edges={['top']} style={styles.headerPanel}>
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.heading}>LocalSync</Text>
-          <View style={styles.connection}>
-            <View style={[styles.dot, connected && styles.dotConnected]} />
-            <Text style={styles.connectionText}>{connectionLabel}
-              {sync.cache.pending.length > 0 ? ` · В очереди: ${sync.cache.pending.length}` : ''}
-            </Text>
+        <View style={styles.header}>
+          <View style={isIOS && styles.headerIdentity}>
+            <Text accessibilityRole="header" style={styles.heading}>LocalSync</Text>
+            {isIOS ? (
+              <View style={styles.statusGroup}>
+                <StatusPill label={connectionLabel} tone={connectionTone} />
+                {sync.cache.pending.length > 0 && (
+                  <StatusPill label={`В очереди: ${sync.cache.pending.length}`} tone="warning" />
+                )}
+              </View>
+            ) : (
+              <View style={styles.connection}>
+                <View style={[styles.dot, connected && styles.dotConnected]} />
+                <Text style={styles.connectionText}>{connectionLabel}
+                  {sync.cache.pending.length > 0 ? ` · В очереди: ${sync.cache.pending.length}` : ''}
+                </Text>
+              </View>
+            )}
           </View>
+          {(isIOS || sync.session) && (
+            <Pressable accessibilityRole="button" accessibilityLabel="Настройки"
+              accessibilityState={{ disabled: settingsDisabled }} disabled={settingsDisabled}
+              style={({ pressed }) => [styles.settingsButton, isIOS && pressed && styles.modalIconPressed, isIOS && settingsDisabled && styles.disabled]}
+              onPress={() => { setFeedback(''); setSettingsVisible(true); }}>
+              <Settings size={isIOS ? iconSize.object : 22} color={accent} />
+            </Pressable>
+          )}
         </View>
-        {(isIOS || sync.session) && (
-          <Pressable accessibilityRole="button" accessibilityLabel="Настройки"
-            disabled={!!fileFeedback && fileFeedback.state !== 'error'} style={styles.settingsButton} onPress={() => { setFeedback(''); setSettingsVisible(true); }}>
-            <Settings size={22} color={accent} />
-          </Pressable>
-        )}
-      </View>
       </SafeAreaView>
       {sync.session ? (
         <>
           {sharedFiles.length > 0 && (
-            <Button title={`Отправить из «Поделиться» · ${sharedFiles.length}`} disabled={fileBusy}
-              action={() => choose(async () => sharedFiles, clearSharedFiles)} />
+            <View style={isIOS ? styles.sharedAction : undefined}>
+              <Button title={`Отправить из «Поделиться» · ${sharedFiles.length}`} disabled={fileBusy}
+                action={() => choose(async () => sharedFiles, clearSharedFiles)} />
+            </View>
+          )}
+          {isIOS && (
+            <View style={styles.feedTools}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>История</Text>
+              <View style={styles.segments} accessibilityRole="radiogroup" accessibilityLabel="Записи в истории">
+                {filters.map(({ value, label }) => (
+                  <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: filter === value }}
+                    onPress={() => setFilter(value)}
+                    style={({ pressed }) => [styles.segment, filter === value && styles.segmentSelected, pressed && styles.modalIconPressed]}>
+                    <Text style={[styles.segmentLabel, filter === value && styles.segmentLabelSelected]}>{label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
           )}
           <FlatList
             style={styles.feed}
             contentContainerStyle={styles.feedContent}
-            data={sync.cache.entries}
+            key={isIOS ? filter : undefined}
+            data={entries}
             initialNumToRender={isIOS ? 6 : undefined}
             windowSize={isIOS ? 5 : undefined}
             onViewableItemsChanged={isIOS ? onViewableItemsChanged : undefined}
             keyExtractor={(item) => item.id}
-            ItemSeparatorComponent={isIOS ? () => <View style={styles.feedSeparator} /> : undefined}
-            ListEmptyComponent={<Text style={styles.status}>История пока пуста</Text>}
+            ListEmptyComponent={isIOS ? (
+              <View style={styles.emptyCard}>
+                <View style={styles.entryGlyph}><ClipboardList size={iconSize.object} color={muted} /></View>
+                <Text style={styles.sectionTitle}>{filter === 'text' ? 'Текста пока нет' : filter === 'file' ? 'Файлов пока нет' : 'История пока пуста'}</Text>
+                <Text style={styles.description}>Отправь запись с этого или другого подключённого устройства.</Text>
+              </View>
+            ) : <Text style={styles.status}>История пока пуста</Text>}
             maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 24 }}
             refreshing={false}
             onRefresh={() => sync.refresh()}
             ListHeaderComponent={sync.cache.pending.some((item) => item.error) ? (
               <View>{sync.cache.pending.filter((item) => item.error).map((item) => (
-                <View key={item.id} style={styles.actions}>
-                  <Text style={styles.error}>{item.error}</Text>
+                <View key={item.id} style={[styles.actions, isIOS && styles.errorPanel]}>
+                  <Text style={isIOS ? styles.errorNotice : styles.error}>{item.error}</Text>
                   <Button title="Убрать из очереди" secondary action={() => action(() => sync.dismissFailed(item.id))} />
                 </View>
               ))}</View>
@@ -486,9 +574,11 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
             )}
           />
           <SafeAreaView edges={['bottom']} style={styles.dock}>
-            {!!(toast || feedback) && (
+            {notice && (
               <View pointerEvents="none" style={styles.notice} accessibilityLiveRegion="polite">
-                <Text style={styles.noticeText}>{toast || feedback}</Text>
+                {isIOS && NoticeIcon && <NoticeIcon size={iconSize.action}
+                  color={notice.tone === 'success' ? '#a3e6ba' : notice.tone === 'error' ? '#ffb2b9' : '#ffffff'} />}
+                <Text style={styles.noticeText}>{notice.label}</Text>
               </View>
             )}
             {!isIOS && fileOptions && (
@@ -502,14 +592,14 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
               </View>
             )}
             {isIOS ? (
-              <View style={styles.primaryActions}>
+              <View style={[styles.primaryActions, styles.dockSurface]}>
                 <CopyLatestButton canCopy={!!latestText} copied={latestCopied}
                   onPress={() => { if (latestText) openEntry(latestText); }} />
                 <Pressable accessibilityRole="button" accessibilityLabel="Добавить"
                   accessibilityState={{ expanded: fileOptions, disabled: fileBusy }}
                   disabled={fileBusy} onPress={() => setFileOptions(true)}
                   style={({ pressed }) => [styles.addButton, pressed && styles.attachSelected, fileBusy && styles.disabled]}>
-                  {fileBusy ? <ActivityIndicator size="small" color={accent} /> : <Plus size={27} color={accent} />}
+                  {fileBusy ? <ActivityIndicator size="small" color={accent} /> : <CirclePlus size={iconSize.object} color={accent} />}
                 </Pressable>
               </View>
             ) : (
@@ -534,7 +624,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
             )}
           </SafeAreaView>
           {isIOS && (
-            <Modal visible={fileOptions} transparent animationType="fade" onDismiss={onSourceDismiss}
+            <Modal visible={fileOptions} transparent animationType={reduceMotion ? 'none' : 'fade'} onDismiss={onSourceDismiss}
               onRequestClose={() => setFileOptions(false)}>
               <SafeAreaProvider>
                 <View style={styles.sourceOverlay}>
@@ -543,100 +633,138 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
                   <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sourcePanel} accessibilityViewIsModal>
                     <View style={styles.sourceHeader}>
                       <Text accessibilityRole="header" style={styles.sourceTitle}>Что отправить?</Text>
-                      <NativeButton title="Отмена" color={accent} onPress={() => setFileOptions(false)} />
+                      <Pressable accessibilityRole="button" accessibilityLabel="Закрыть выбор вложения"
+                        style={({ pressed }) => [styles.modalIcon, pressed && styles.modalIconPressed]}
+                        onPress={() => setFileOptions(false)}>
+                        <X size={iconSize.action} color={accent} />
+                      </Pressable>
                     </View>
-                    <Pressable accessibilityRole="button" onPress={() => selectSource('text')}
-                      style={({ pressed }) => [styles.sourceRow, pressed && styles.entryPressed]}>
-                      <Type size={22} color={accent} /><Text style={styles.settingsLabel}>Текст</Text>
-                    </Pressable>
-                    <Pressable accessibilityRole="button" accessibilityHint="Открывает фото и видео" onPress={() => selectSource('media')}
-                      style={({ pressed }) => [styles.sourceRow, styles.sourceSeparator, pressed && styles.entryPressed]}>
-                      <Images size={22} color={accent} /><Text style={styles.settingsLabel}>Медиа</Text>
-                    </Pressable>
-                    <Pressable accessibilityRole="button" accessibilityHint="Открывает приложение «Файлы»" onPress={() => selectSource('document')}
-                      style={({ pressed }) => [styles.sourceRow, styles.sourceSeparator, pressed && styles.entryPressed]}>
-                      <FolderOpen size={22} color={accent} /><Text style={styles.settingsLabel}>Документ</Text>
-                    </Pressable>
+                    <ScrollView bounces={false} style={styles.sourceChoices}>
+                      {([
+                        { value: 'text', label: 'Текст', Icon: Type, hint: 'Открывает редактор текста' },
+                        { value: 'media', label: 'Фото и видео', Icon: Images, hint: 'Открывает медиатеку' },
+                        { value: 'document', label: 'Документ', Icon: FolderOpen, hint: 'Открывает приложение «Файлы»' },
+                      ] as const).map(({ value, label, Icon, hint }, index) => (
+                        <Pressable key={value} accessibilityRole="button" accessibilityHint={hint} onPress={() => selectSource(value)}
+                          style={({ pressed }) => [styles.sourceRow, index > 0 && styles.sourceSeparator, pressed && styles.entryPressed]}>
+                          <View style={styles.settingIcon}><Icon size={iconSize.object} color={accent} /></View>
+                          <Text style={styles.settingsLabel}>{label}</Text>
+                          <ChevronRight size={iconSize.inline} color={muted} />
+                        </Pressable>
+                      ))}
+                    </ScrollView>
                   </SafeAreaView>
                 </View>
               </SafeAreaProvider>
             </Modal>
           )}
           {isIOS && (
-            <TextComposer visible={composerVisible} close={() => setComposerVisible(false)}
+            <TextComposer visible={composerVisible} reduceMotion={reduceMotion} close={() => setComposerVisible(false)}
               send={(text) => sync.send(text)} />
           )}
           {photo && (
-            <PhotoViewer file={photo} close={() => setPhoto(undefined)}
-              onFallbackError={() => showToast('Не удалось открыть изображение')} />
+            <PhotoViewer file={photo} reduceMotion={reduceMotion} close={() => setPhoto(undefined)}
+              onFallbackError={() => showToast('Не удалось открыть изображение', 'error')} />
           )}
         </>
-      ) : scanning ? (
-        <View style={styles.scanner}>
-          <Text style={styles.status}>Наведи камеру на QR-код с панели сервера.</Text>
-          <CameraView
-            style={styles.camera}
-            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-            onBarcodeScanned={({ data }) => readQr(data)}
-            onMountError={() => {
-              setScanning(false);
-              setFeedback('Камера недоступна. Введи код вручную.');
-            }}
-          />
-          <Button title="Закрыть камеру" secondary action={() => setScanning(false)} />
-        </View>
       ) : (
-        <View style={styles.actions}>
-          <Text style={styles.status}>Для подключения открой QR-код на сервере.</Text>
-          <Button title="Сканировать QR" disabled={busy} action={() => void openScanner()} />
-          {!manualPairing ? <Button title="Ввести код вручную" secondary action={() => setManualPairing(true)} /> : <>
-          <TextInput style={styles.input} placeholderTextColor={muted} placeholder="https://сервер" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={server} onChangeText={(value) => {
-            setServer(value);
-            setServerPin(undefined);
-          }} />
-          <TextInput style={styles.input} placeholderTextColor={muted} placeholder="Код подключения" autoCapitalize="none" autoCorrect={false} value={code} onChangeText={setCode} />
-          <TextInput style={styles.input} placeholderTextColor={muted} placeholder="Имя устройства" value={name} onChangeText={setName} />
-          <Button title="Подключить" disabled={busy || !server.trim() || !code.trim() || !name.trim()} action={() => action(async () => {
-            setBusy(true);
-            try {
-              await setServerTrust(server.trim(), serverPin ?? null);
-              await sync.pair(server, code, name, Platform.OS === 'ios' ? 'ios' : 'android', serverPin);
-              setCode('');
-              sync.start();
-            } catch (error) {
-              await setServerTrust(null, null);
-              setFeedback(error instanceof TypeError ? 'Проверь адрес сервера и подключение.' : message(error));
-            } finally {
-              setBusy(false);
-            }
-          })} />
-          </>}
-          {feedback ? <Text style={styles.error}>{feedback}</Text> : null}
-        </View>
+        <SafeAreaView edges={['bottom']} style={styles.feed}>
+          {scanning ? (
+            <View style={styles.scanner}>
+                <Text style={styles.status}>Наведи камеру на QR-код с панели сервера.</Text>
+                <CameraView
+                  style={styles.camera}
+                  barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                  onBarcodeScanned={({ data }) => readQr(data)}
+                  onMountError={() => {
+                    setScanning(false);
+                    setFeedback('Камера недоступна. Введи код вручную.');
+                  }}
+                />
+                <Button title="Закрыть камеру" secondary action={() => setScanning(false)} />
+            </View>
+          ) : (
+            <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={isIOS}
+              contentContainerStyle={isIOS ? styles.formContent : undefined}>
+              <View style={isIOS ? styles.formPanel : styles.actions}>
+                {isIOS && <Text accessibilityRole="header" style={styles.sectionTitle}>Подключить устройство</Text>}
+                <Text style={styles.status}>Для подключения открой QR-код на сервере.</Text>
+                <Button title="Сканировать QR" secondary={isIOS && manualPairing} disabled={busy} action={() => void openScanner()} />
+                {!manualPairing ? <Button title="Ввести код вручную" secondary action={() => setManualPairing(true)} /> : (
+                  <>
+                    <View style={isIOS ? styles.field : undefined}>
+                      {isIOS && <Text style={styles.fieldLabel}>Адрес сервера</Text>}
+                      <TextInput style={styles.input} accessibilityLabel="Адрес сервера" placeholderTextColor={muted}
+                        placeholder="https://сервер" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={server}
+                        onChangeText={(value) => { setServer(value); setServerPin(undefined); }} />
+                    </View>
+                    <View style={isIOS ? styles.field : undefined}>
+                      {isIOS && <Text style={styles.fieldLabel}>Код подключения</Text>}
+                      <TextInput style={styles.input} accessibilityLabel="Код подключения" placeholderTextColor={muted}
+                        placeholder="Код подключения" autoCapitalize="none" autoCorrect={false} value={code} onChangeText={setCode} />
+                    </View>
+                    <View style={isIOS ? styles.field : undefined}>
+                      {isIOS && <Text style={styles.fieldLabel}>Имя устройства</Text>}
+                      <TextInput style={styles.input} accessibilityLabel="Имя устройства" placeholderTextColor={muted}
+                        placeholder="Имя устройства" value={name} onChangeText={setName} />
+                    </View>
+                    <Button title="Подключить" disabled={busy || !server.trim() || !code.trim() || !name.trim()} action={() => action(async () => {
+                      setBusy(true);
+                      try {
+                        await setServerTrust(server.trim(), serverPin ?? null);
+                        await sync.pair(server, code, name, Platform.OS === 'ios' ? 'ios' : 'android', serverPin);
+                        setCode('');
+                        sync.start();
+                      } catch (error) {
+                        await setServerTrust(null, null);
+                        setFeedback(error instanceof TypeError ? 'Проверь адрес сервера и подключение.' : message(error));
+                      } finally {
+                        setBusy(false);
+                      }
+                    })} />
+                  </>
+                )}
+                {feedback ? isIOS && feedback === qrReadyMessage ? (
+                  <StatusPill label={feedback} tone="info" />
+                ) : <Text style={isIOS ? [styles.errorPanel, styles.errorNotice] : styles.error}>{feedback}</Text> : null}
+              </View>
+            </ScrollView>
+          )}
+        </SafeAreaView>
       )}
-      <Modal visible={settingsVisible} animationType="slide"
+      <Modal visible={settingsVisible} animationType={reduceMotion ? 'none' : 'slide'}
         presentationStyle="fullScreen" onRequestClose={() => setSettingsVisible(false)}>
         <SafeAreaProvider>
           <SafeAreaView style={styles.settingsSheet}>
             <View style={styles.settingsHeader}>
               <Text accessibilityRole="header" style={styles.sheetHeading}>Настройки</Text>
-              <NativeButton title="Готово" color={accent} onPress={() => setSettingsVisible(false)} />
+              {isIOS ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="Закрыть настройки"
+                  style={({ pressed }) => [styles.modalIcon, pressed && styles.modalIconPressed]}
+                  onPress={() => setSettingsVisible(false)}>
+                  <X size={iconSize.action} color={accent} />
+                </Pressable>
+              ) : <NativeButton title="Готово" color={accent} onPress={() => setSettingsVisible(false)} />}
             </View>
             <ScrollView contentContainerStyle={styles.settingsContent} alwaysBounceVertical={false}>
-              {!!feedback && <Text style={styles.error}>{feedback}</Text>}
+              {!!feedback && <Text style={isIOS ? [styles.errorPanel, styles.errorNotice] : styles.error}>{feedback}</Text>}
               {!isIOS && !connected && !!sync.status && <Text style={styles.errorText}>{sync.status}</Text>}
               {isIOS && (
                 <View>
                   <Text accessibilityRole="header" style={styles.settingsSection}>Внешний вид</Text>
                   <View style={styles.settingsCard}>
-                    {themes.map(({ value, title }, index) => (
-                      <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: theme === value }}
-                        onPress={() => action(() => setTheme(value))}
-                        style={({ pressed }) => [styles.settingsRow, index > 0 && styles.settingsSeparator, pressed && styles.settingsPressed]}>
-                        <Text style={styles.settingsLabel}>{title}</Text>
-                        {theme === value && <Check size={20} color={accent} />}
-                      </Pressable>
-                    ))}
+                    {themes.map(({ value, title }, index) => {
+                      const Icon = themeIcons[value];
+                      return (
+                        <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: theme === value }}
+                          onPress={() => action(() => setTheme(value))}
+                          style={({ pressed }) => [styles.settingsRow, index > 0 && styles.settingsSeparator, pressed && styles.settingsPressed]}>
+                          <View style={styles.settingIcon}><Icon size={iconSize.action} color={accent} /></View>
+                          <Text style={styles.settingsLabel}>{title}</Text>
+                          {theme === value && <Check size={iconSize.action} color={accent} />}
+                        </Pressable>
+                      );
+                    })}
                   </View>
                 </View>
               )}
@@ -673,7 +801,9 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
                         await sync.disconnect();
                         setSettingsVisible(false);
                       })}>
-                      {!isIOS && <View style={styles.settingIcon}><LogOut size={18} color={muted} /></View>}
+                      <View style={styles.settingIcon}>
+                        <LogOut size={iconSize.action} color={isIOS ? colors.error : muted} />
+                      </View>
                       <Text style={[styles.settingsLabel, styles.settingsError]}>Выйти из подключения</Text>
                     </Pressable>
                   </View>

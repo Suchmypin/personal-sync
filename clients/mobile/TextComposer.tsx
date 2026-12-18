@@ -1,8 +1,9 @@
 import { useContext, useEffect, useState } from 'react';
-import { AppState, Button, KeyboardAvoidingView, Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { AppState, ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
-import { ThemeContext } from './theme';
+import { ClipboardPaste, Send, X } from 'lucide-react-native';
+import { iconSize, ThemeContext } from './theme';
 
 const maxTextBytes = 256 * 1024;
 
@@ -16,8 +17,9 @@ function exceedsTextLimit(text: string) {
   return false;
 }
 
-export function TextComposer({ visible, close, send }: {
+export function TextComposer({ visible, reduceMotion, close, send }: {
   visible: boolean;
+  reduceMotion: boolean;
   close: () => void;
   send: (text: string) => Promise<void>;
 }) {
@@ -84,13 +86,17 @@ export function TextComposer({ visible, close, send }: {
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen"
+    <Modal visible={visible} animationType={reduceMotion ? 'none' : 'slide'} presentationStyle="fullScreen"
       onRequestClose={() => { if (!operation) close(); }}>
       <SafeAreaProvider>
         <SafeAreaView style={styles.screen}>
           <View style={styles.settingsHeader}>
             <Text accessibilityRole="header" style={styles.sheetHeading}>Новый текст</Text>
-            <Button title="Закрыть" color={colors.accent} onPress={close} disabled={!!operation} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Закрыть редактор"
+              accessibilityState={{ disabled: !!operation }} disabled={!!operation} onPress={close}
+              style={({ pressed }) => [styles.modalIcon, pressed && styles.modalIconPressed, operation && styles.disabled]}>
+              <X size={iconSize.action} color={colors.accent} />
+            </Pressable>
           </View>
           <KeyboardAvoidingView behavior="padding" style={styles.composerContent}>
             <TextInput autoFocus multiline accessibilityLabel="Текст сообщения" editable={operation !== 'sending'}
@@ -100,7 +106,7 @@ export function TextComposer({ visible, close, send }: {
                 if (feedback) setFeedback('');
               }} />
             {(oversize || !!feedback) && (
-              <Text style={styles.errorText} accessibilityLiveRegion="polite">
+              <Text style={[styles.errorPanel, styles.errorNotice]} accessibilityLiveRegion="polite">
                 {oversize ? 'Текст превышает 256 КиБ.' : feedback}
               </Text>
             )}
@@ -108,7 +114,10 @@ export function TextComposer({ visible, close, send }: {
               <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canAct, busy: !!operation }}
                 disabled={!canAct} onPress={() => void (shouldPaste ? paste() : submit())}
                 style={({ pressed }) => [styles.composerSend, !canAct && styles.disabled, pressed && styles.copyLatestPressed]}>
-                <Text style={styles.buttonText}>{operation === 'sending' ? 'Добавляем…' : shouldPaste ? 'Вставить' : 'Отправить'}</Text>
+                {operation ? <ActivityIndicator size="small" color={colors.onPrimary} /> : shouldPaste
+                  ? <ClipboardPaste size={iconSize.action} color={colors.onPrimary} />
+                  : <Send size={iconSize.action} color={colors.onPrimary} />}
+                <Text style={styles.buttonText}>{operation === 'sending' ? 'Добавляем…' : operation === 'pasting' ? 'Вставляем…' : shouldPaste ? 'Вставить' : 'Отправить'}</Text>
               </Pressable>
             </View>
           </KeyboardAvoidingView>

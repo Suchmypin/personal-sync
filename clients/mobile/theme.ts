@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import { Platform, PlatformColor, StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 
 export const themePreference = 'personal-sync-theme';
 export const themes = [
@@ -27,6 +27,11 @@ const light = {
   warning: '#9a6621',
   error: '#982b2b',
   notice: '#22354f',
+  onPrimary: '#fff',
+  warningFill: '#f8eddc',
+  errorFill: '#fbe7e7',
+  info: '#204d83',
+  infoFill: '#e3eff9',
 };
 
 const dark = {
@@ -47,24 +52,52 @@ const dark = {
   warning: '#e9b46b',
   error: '#ff9f9f',
   notice: '#2b394e',
+  onPrimary: '#fff',
+  warningFill: '#3d3022',
+  errorFill: '#43272d',
+  info: '#b7d9ff',
+  infoFill: '#25354a',
 };
 
 const isIOS = Platform.OS === 'ios';
 
+// Семантические роли из design/tokens.css в единицах React Native.
+export const iconSize = { status: 14, inline: 16, action: 18, object: 20, result: 24 } as const;
+
 const iosLight = {
-  ...light, background: '#fafaf9', panel: '#fafaf9', control: '#eeefed',
-  hovered: '#e7e9e7', selected: '#dde7e3', border: '#d8dcd8',
-  text: '#1e2422', muted: '#56605b', secondaryText: '#26332d',
-  accent: '#245e4b', primary: '#245e4b', notice: '#24352f',
-};
-const iosDark = {
-  ...dark, background: '#141716', panel: '#141716', control: '#232925',
-  hovered: '#2c342e', selected: '#314138', border: '#39443d',
-  text: '#edf2ee', muted: '#adbab1', secondaryText: '#dce7df',
-  accent: '#a2dbc3', primary: '#235e4a', notice: '#34433b',
+  ...light, background: '#f3f3f3', panel: '#ffffff', control: '#f1f1f1',
+  hovered: '#e9e9e9', selected: '#eeeeef', border: '#dedede',
+  text: '#181819', muted: '#5f5f61', secondaryText: '#181819',
+  accent: '#18181a', primary: '#18181a', onPrimary: '#ffffff',
+  success: '#116442', copySuccess: '#116442', copySuccessFill: '#e1f6e9',
+  warning: '#874700', warningFill: '#fff0dd', error: '#a12c3c', errorFill: '#fbe7e7',
+  info: '#205b97', infoFill: '#e3eff9', notice: '#171719',
 };
 
+const iosDark = {
+  ...dark, background: '#121213', panel: '#1e1e20', control: '#2a2a2d',
+  hovered: '#333336', selected: '#37373b', border: '#3e3e42',
+  text: '#f4f4f5', muted: '#b7b7bd', secondaryText: '#f4f4f5',
+  accent: '#f4f4f5', primary: '#f4f4f5', onPrimary: '#18181a',
+  success: '#a3e6ba', copySuccess: '#a3e6ba', copySuccessFill: '#20372b',
+  warning: '#ffd197', warningFill: '#3d3022', error: '#ffb2b9', errorFill: '#43272d',
+  info: '#b7d9ff', infoFill: '#25354a', notice: '#171719',
+};
+
+export type StatusTone = 'neutral' | 'success' | 'warning' | 'info' | 'error';
+
 function makeTheme(colors: typeof light, dark: boolean) {
+  const shadow = {
+    shadowColor: '#181819', shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: dark ? 0.26 : 0.08, shadowRadius: 9,
+  } as const;
+  const panel = {
+    backgroundColor: colors.panel, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
+  };
+  const button = {
+    minHeight: 48, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14,
+  };
+
   const styles = StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     heading: { fontSize: isIOS ? 20 : 26, fontWeight: '700', letterSpacing: -.4, color: colors.text },
@@ -77,12 +110,11 @@ function makeTheme(colors: typeof light, dark: boolean) {
     settingsButton: { width: 44, height: 44, borderRadius: isIOS ? 8 : 15, backgroundColor: isIOS ? 'transparent' : colors.control, alignItems: 'center', justifyContent: 'center' },
     feed: { flex: 1 },
     feedContent: { paddingBottom: isIOS ? 0 : 6, paddingHorizontal: 14 },
-    feedSeparator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
     status: { color: colors.muted, marginTop: isIOS ? 14 : 0, marginBottom: isIOS ? 14 : 12 },
     actions: { gap: 8, marginBottom: 14, marginHorizontal: 14 },
     input: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.panel, borderRadius: 9, padding: 12, color: colors.text },
     button: { minHeight: 44, backgroundColor: colors.primary, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
-    buttonText: { color: '#fff', fontWeight: '600' },
+    buttonText: { color: colors.onPrimary, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
     secondary: { backgroundColor: colors.hovered },
     secondaryText: { color: colors.secondaryText, fontWeight: '600' },
     disabled: { opacity: 0.45 },
@@ -132,26 +164,136 @@ function makeTheme(colors: typeof light, dark: boolean) {
     sourceSeparator: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hovered },
     notice: { position: 'absolute', bottom: '100%', alignSelf: 'center', zIndex: 2, maxWidth: '96%', borderRadius: 14, paddingVertical: 9, paddingHorizontal: 15, backgroundColor: colors.notice },
     noticeText: { color: '#fff', fontSize: 14, textAlign: 'center' },
-    settingsSheet: { flex: 1, backgroundColor: isIOS ? PlatformColor('systemGroupedBackground') : colors.background },
+    settingsSheet: { flex: 1, backgroundColor: colors.background },
     settingsHeader: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: isIOS ? 20 : 16, paddingRight: isIOS ? 12 : 16,
       backgroundColor: isIOS ? 'transparent' : colors.panel,
       borderBottomLeftRadius: isIOS ? 0 : 22, borderBottomRightRadius: isIOS ? 0 : 22,
     },
     settingsContent: isIOS ? { paddingHorizontal: 20, paddingBottom: 24, gap: 24 } : { padding: 14, gap: 10 },
-    settingsCard: { backgroundColor: isIOS ? PlatformColor('secondarySystemGroupedBackground') : colors.panel, borderRadius: isIOS ? 12 : 15, overflow: 'hidden' },
+    settingsCard: { backgroundColor: colors.panel, borderRadius: isIOS ? 12 : 15, overflow: 'hidden' },
     settingsRow: { minHeight: isIOS ? 48 : 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 9 },
     settingIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.control, borderRadius: 10 },
-    settingsSeparator: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: isIOS ? PlatformColor('separator') : colors.hovered },
-    settingsPressed: { backgroundColor: isIOS ? PlatformColor('tertiarySystemFill') : colors.hovered },
+    settingsSeparator: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hovered },
+    settingsPressed: { backgroundColor: colors.hovered },
     settingsSection: { color: colors.muted, fontSize: 13, marginHorizontal: 14, marginBottom: 7 },
     settingsDescription: { color: colors.muted, fontSize: 13, paddingHorizontal: 14, paddingBottom: 12 },
     settingsFootnote: { color: colors.muted, fontSize: 13, marginHorizontal: 14, marginTop: 8 },
     settingsLabel: { flex: 1, color: colors.text, fontSize: 16 },
     settingsValue: { flexShrink: 1, maxWidth: '70%', color: colors.muted, fontSize: 14, textAlign: 'right' },
-    settingsError: { color: isIOS ? PlatformColor('systemRed') : colors.error },
+    settingsError: { color: colors.error },
     sheetHeading: { flex: 1, color: colors.text, fontSize: isIOS ? 20 : 22, fontWeight: '700' },
+    headerIdentity: { flex: 1, minWidth: 0, gap: 8 },
+    statusGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    statusPill: {
+      alignSelf: 'flex-start', maxWidth: '100%', flexDirection: 'row', alignItems: 'center',
+      gap: 5, borderRadius: 999, paddingVertical: 4, paddingHorizontal: 8,
+    },
+    statusLabel: { flexShrink: 1, fontSize: 12, fontWeight: '600' },
+    feedTools: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8, gap: 10 },
+    sectionTitle: { color: colors.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
+    segments: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, padding: 4, borderRadius: 16, backgroundColor: colors.control },
+    segment: { flexGrow: 1, flexBasis: '28%', minHeight: 48, justifyContent: 'center', paddingHorizontal: 6, paddingVertical: 6, borderRadius: 12 },
+    segmentSelected: { ...panel, ...shadow },
+    segmentLabel: { textAlign: 'center', color: colors.muted, fontSize: 14, fontWeight: '500' },
+    segmentLabelSelected: { color: colors.text, fontWeight: '600' },
+    emptyCard: { ...panel, alignItems: 'flex-start', borderRadius: 20, padding: 16, gap: 8 },
+    description: { color: colors.muted, fontSize: 14, lineHeight: 20 },
+    entryGlyph: {
+      width: 38, height: 38, alignItems: 'center', justifyContent: 'center',
+      borderRadius: 12, backgroundColor: colors.control,
+    },
+    entryDetails: { alignItems: 'flex-start', gap: 4, marginTop: 4 },
+    transferTrack: { height: 4, alignSelf: 'stretch', backgroundColor: colors.control, borderRadius: 999, overflow: 'hidden' },
+    transferBar: { height: '100%', backgroundColor: colors.info, borderRadius: 999 },
+    errorPanel: { backgroundColor: colors.errorFill, padding: 12, borderRadius: 12, gap: 8 },
+    errorNotice: { color: colors.error, fontSize: 14, flexShrink: 1 },
+    formContent: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24 },
+    formPanel: { ...panel, borderRadius: 24, padding: 16, gap: 12 },
+    field: { gap: 6 },
+    fieldLabel: { color: colors.text, fontSize: 14, fontWeight: '600' },
+    modalIcon: { width: 48, height: 48, borderRadius: 12, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.control },
+    modalIconPressed: { backgroundColor: colors.hovered },
+    dockSurface: {
+      ...panel, ...shadow, borderRadius: 20, padding: 6,
+    },
+    sharedAction: { paddingHorizontal: 16, paddingTop: 8 },
+    sourceChoices: { flexGrow: 0 },
+    ...(isIOS ? {
+      heading: { fontSize: 30, fontWeight: '700', letterSpacing: -1.05, color: colors.text },
+      headerPanel: { backgroundColor: colors.background },
+      header: {
+        ...panel, ...shadow, marginHorizontal: 16, marginTop: 6, borderRadius: 24, padding: 14,
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+      },
+      settingsButton: {
+        ...panel, width: 48, height: 48, borderRadius: 12, backgroundColor: colors.control,
+        alignItems: 'center', justifyContent: 'center',
+      },
+      feedContent: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12 },
+      button: { ...button, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+      secondary: { ...panel, backgroundColor: colors.control },
+      actions: { gap: 8, marginBottom: 12 },
+      input: { ...panel, borderRadius: 12, minHeight: 48, padding: 12, color: colors.text, fontSize: 16 },
+      entry: { ...panel, borderRadius: 16, marginBottom: 8 },
+      entryRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 6 },
+      entryHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 10, minHeight: 60, borderRadius: 16 },
+      entryBody: { flex: 1, minWidth: 0 },
+      cardIcon: { width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+      copyChip: { width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+      thumbnail: { width: 38, height: 38, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
+      photoThumbnail: { width: 48, height: 48, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
+      text: { color: colors.text, fontSize: 15 },
+      meta: { color: colors.muted, fontSize: 12, fontVariant: ['tabular-nums'] },
+      status: { color: colors.muted, marginVertical: 4, lineHeight: 20 },
+      scanner: { flex: 1, gap: 12, paddingHorizontal: 16, paddingTop: 16 },
+      camera: { flex: 1, maxHeight: 420, backgroundColor: colors.notice, borderRadius: 24, overflow: 'hidden' },
+      dock: { paddingTop: 4, paddingBottom: 6, paddingHorizontal: 16, backgroundColor: colors.background },
+      primaryActions: { flexDirection: 'row', alignItems: 'stretch', gap: 6 },
+      copyLatest: { ...button, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+      copyLatestLabel: { flexShrink: 1, textAlign: 'center', fontSize: 15, fontWeight: '600' },
+      addButton: { ...panel, width: 48, minHeight: 48, borderRadius: 12, backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
+      sourceOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(24,24,26,0.28)' },
+      sourcePanel: { ...panel, maxHeight: '85%', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 12, paddingHorizontal: 16, paddingBottom: 12 },
+      sourceHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingBottom: 12 },
+      sourceTitle: { flex: 1, fontSize: 22, fontWeight: '700', color: colors.text, letterSpacing: -0.5 },
+      sourceRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, paddingHorizontal: 8, borderRadius: 12 },
+      sourceSeparator: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+      notice: {
+        position: 'absolute', bottom: '100%', alignSelf: 'center', marginBottom: 8, zIndex: 2,
+        maxWidth: '94%', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8,
+        borderRadius: 16, paddingVertical: 10, paddingHorizontal: 12, backgroundColor: colors.notice,
+        borderWidth: StyleSheet.hairlineWidth, borderColor: '#484848', ...shadow,
+      },
+      noticeText: { flexShrink: 1, color: '#ffffff', fontSize: 14 },
+      settingsSheet: { flex: 1, backgroundColor: colors.background },
+      settingsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, paddingHorizontal: 16, gap: 12 },
+      settingsContent: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24, gap: 24 },
+      settingsCard: { ...panel, borderRadius: 20, overflow: 'hidden' },
+      settingsRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 8 },
+      settingIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.control, borderRadius: 10 },
+      settingsSeparator: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+      settingsPressed: { backgroundColor: colors.hovered },
+      settingsSection: { color: colors.muted, fontSize: 13, marginHorizontal: 5, marginBottom: 8 },
+      settingsFootnote: { color: colors.muted, fontSize: 13, marginHorizontal: 5, marginTop: 8 },
+      settingsValue: { flex: 2, minWidth: 0, color: colors.muted, fontSize: 14, textAlign: 'right' },
+      settingsError: { color: colors.error },
+      sheetHeading: { flex: 1, color: colors.text, fontSize: 26, fontWeight: '700', letterSpacing: -0.65 },
+      composerContent: { flex: 1, gap: 12, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 },
+      composerInput: { flex: 1, textAlignVertical: 'top', fontSize: 17, padding: 16 },
+      composerSend: { ...button, flex: 1, flexDirection: 'row', gap: 8, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+      photoScreen: { flex: 1, backgroundColor: '#171719' },
+      photoHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 56 },
+      photoClose: { minHeight: 48, justifyContent: 'center', borderRadius: 12, backgroundColor: '#2a2a2d', paddingHorizontal: 12 },
+    } : {}),
   });
-  return { colors, styles, dark };
+  const tones = {
+    neutral: { ink: colors.muted, fill: colors.control },
+    success: { ink: colors.success, fill: colors.copySuccessFill },
+    warning: { ink: colors.warning, fill: colors.warningFill },
+    info: { ink: colors.info, fill: colors.infoFill },
+    error: { ink: colors.error, fill: colors.errorFill },
+  };
+  return { colors, styles, dark, tones };
 }
 
 export const lightTheme = makeTheme(isIOS ? iosLight : light, false);

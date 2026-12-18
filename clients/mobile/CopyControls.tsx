@@ -1,13 +1,13 @@
 import { useContext } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Check, Copy } from 'lucide-react-native';
-import { ThemeContext } from './theme';
+import { CircleCheck, Copy } from 'lucide-react-native';
+import { iconSize, ThemeContext } from './theme';
 
 export function CopyMark({ copied }: { copied: boolean }) {
   const { colors, styles } = useContext(ThemeContext);
   return (
     <View style={[styles.cardIcon, styles.copyChip, copied && { backgroundColor: colors.copySuccessFill }]}>
-      {copied ? <Check size={18} color={colors.copySuccess} /> : <Copy size={18} color={colors.muted} />}
+      {copied ? <CircleCheck size={iconSize.action} color={colors.copySuccess} /> : <Copy size={iconSize.action} color={colors.muted} />}
     </View>
   );
 }
@@ -17,7 +17,7 @@ export function CopyLatestButton({ canCopy, copied, onPress }: {
 }) {
   const { colors, styles } = useContext(ThemeContext);
   const backgroundColor = copied ? colors.copySuccessFill : canCopy ? colors.primary : colors.control;
-  const color = copied ? colors.copySuccess : canCopy ? '#fff' : colors.muted;
+  const color = copied ? colors.copySuccess : canCopy ? colors.onPrimary : colors.muted;
   return (
     <Pressable
       style={({ pressed }) => [styles.copyLatest, { backgroundColor }, pressed && styles.copyLatestPressed]}
@@ -27,7 +27,7 @@ export function CopyLatestButton({ canCopy, copied, onPress }: {
       disabled={!canCopy}
       onPress={onPress}
     >
-      {copied ? <Check size={18} color={color} /> : <Copy size={18} color={color} />}
+      {copied ? <CircleCheck size={iconSize.action} color={color} /> : <Copy size={iconSize.action} color={color} />}
       <Text style={[styles.copyLatestLabel, { color }]}>{copied ? 'Скопировано' : 'Копировать последнее'}</Text>
     </Pressable>
   );
