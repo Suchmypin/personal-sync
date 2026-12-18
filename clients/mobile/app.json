@@ -7,10 +7,10 @@
       "android",
       "ios"
     ],
-    "version": "0.1.18",
+    "version": "0.1.19",
     "ios": {
       "bundleIdentifier": "app.personalsync.mobile",
-      "buildNumber": "21",
+      "buildNumber": "22",
       "userInterfaceStyle": "automatic",
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "LocalSync подключается к твоему хранилищу в домашней сети.",
