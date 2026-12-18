@@ -1,5 +1,5 @@
 import { memo, useContext, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Appearance, AppState, Button as NativeButton, FlatList, Image, Linking, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, useColorScheme, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Appearance, AppState, Button as NativeButton, FlatList, Image, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as Crypto from 'expo-crypto';
@@ -23,7 +23,6 @@ import { HistoryTools } from './HistoryTools';
 import { allHistory, filterHistory } from './history';
 import { darkTheme, iconSize, lightTheme, themePreference, themes, ThemeContext, type StatusTone, type Theme } from './theme';
 import { CloseButton } from './CloseButton';
-import { WidgetPaste } from './WidgetPaste';
 
 const isIOS = Platform.OS === 'ios';
 const canAutoClipboard = Platform.OS === 'android';
@@ -186,18 +185,26 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, phot
             <CopyMark copied={copied} />
           ) : copied ? <Check size={19} color={success} /> : <Copy size={18} color={muted} />)}
         </Pressable>
-        {file && (working ? <View style={styles.cardIcon}><ActivityIndicator size="small" color={accent} /></View> : (
+        {file && (
           <>
-            {isIOS && <Pressable style={({ pressed }) => [styles.copyChip, pressed && styles.modalIconPressed]} accessibilityRole="button"
-              accessibilityLabel="Скопировать файл" onPress={() => onPress(entry, 'copy')}>
-              <CopyMark copied={copied} />
-            </Pressable>}
-            <Pressable style={({ pressed }) => [styles.cardIcon, isIOS && pressed && styles.modalIconPressed]} accessibilityRole="button"
-              accessibilityLabel="Поделиться файлом или сохранить" onPress={() => onPress(entry, 'share')}>
-              <Download size={isIOS ? iconSize.action : 19} color={muted} />
+            {isIOS && (
+              <Pressable style={({ pressed }) => [styles.copyChip, pressed && styles.modalIconPressed]}
+                accessibilityRole="button" accessibilityLabel="Скопировать файл"
+                accessibilityState={{ disabled: working, busy: working && transfer.action === 'copy' }}
+                disabled={working} onPress={() => onPress(entry, 'copy')}>
+                {working && transfer.action === 'copy' ? <ActivityIndicator size="small" color={accent} />
+                  : <CopyMark copied={copied} />}
+              </Pressable>
+            )}
+            <Pressable style={({ pressed }) => [styles.cardIcon, isIOS && pressed && styles.modalIconPressed]}
+              accessibilityRole="button" accessibilityLabel="Поделиться файлом или сохранить"
+              accessibilityState={{ disabled: working, busy: working && (!isIOS || transfer.action === 'share') }}
+              disabled={working} onPress={() => onPress(entry, 'share')}>
+              {working && (!isIOS || transfer.action === 'share') ? <ActivityIndicator size="small" color={accent} />
+                : <Download size={isIOS ? iconSize.action : 19} color={muted} />}
             </Pressable>
           </>
-        ))}
+        )}
       </View>
     </View>
   );
@@ -244,8 +251,6 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
   const [copiedId, setCopiedId] = useState<string>();
   const [latestCopied, setLatestCopied] = useState(false);
   const [copyingLatest, setCopyingLatest] = useState(false);
-  const [widgetSendRequested, setWidgetSendRequested] = useState(false);
-  const [widgetPaste, setWidgetPaste] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const copyInFlight = useRef(false);
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -535,41 +540,6 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
   useEffect(() => {
     if (isIOS) historyList.current?.scrollToOffset({ offset: 0, animated: false });
   }, [deferredQuery, filter]);
-  useEffect(() => {
-    if (!isIOS) return;
-    let active = true;
-    let received = false;
-    function receive(url: string | null | undefined) {
-      if (url === 'personal-sync://widget/send') setWidgetSendRequested(true);
-    }
-    const subscription = Linking.addEventListener('url', ({ url }) => {
-      received = true;
-      receive(url);
-    });
-    void Linking.getInitialURL().then((url) => {
-      if (active && !received) receive(url);
-    }).catch(() => {});
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (busy || !widgetSendRequested) return;
-    setWidgetSendRequested(false);
-    if (!deviceId) {
-      setFeedback('Подключи LocalSync, чтобы пользоваться виджетом.');
-      return;
-    }
-    setFeedback('');
-    setSettingsVisible(false);
-    setFileOptions(false);
-    setComposerVisible(false);
-    setPhoto(undefined);
-    setWidgetPaste(true);
-  }, [busy, deviceId, widgetSendRequested]);
-
   const notice = toast ?? (feedback ? { label: feedback, tone: 'error' as const } : undefined);
   const NoticeIcon = notice && statusIcons[notice.tone];
 
@@ -742,12 +712,6 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
             <TextComposer visible={composerVisible} reduceMotion={reduceMotion} close={() => setComposerVisible(false)}
               send={(text) => sync.send(text)} />
           )}
-          {isIOS && widgetPaste && (
-            <WidgetPaste reduceMotion={reduceMotion} close={() => setWidgetPaste(false)} send={async (text) => {
-              if (!sync.session) throw new Error('Missing LocalSync session');
-              await sync.send(text);
-            }} />
-          )}
           {photo && (
             <PhotoViewer file={photo} reduceMotion={reduceMotion} close={() => setPhoto(undefined)}
               onFallbackError={() => showToast('Не удалось открыть изображение', 'error')} />
@@ -891,7 +855,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
                   </View>
                   {isIOS && !connected && !!sync.status && <Text style={styles.settingsFootnote}>{sync.status}</Text>}
                   {isIOS && !shareSessionReady && (
-                    <Text style={styles.settingsFootnote}>Подпись iOS ограничила доступ виджета и меню «Поделиться» к подключению.</Text>
+                    <Text style={styles.settingsFootnote}>Расширение «Поделиться» не получило доступ к подключению.</Text>
                   )}
                 </View>
               )}

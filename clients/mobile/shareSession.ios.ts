@@ -4,7 +4,6 @@ import { requireOptionalNativeModule } from 'expo';
 const sessionKey = 'personal-sync-session';
 const native = requireOptionalNativeModule<{
   sharedAppGroups: () => Promise<string[]>;
-  reloadClipboardWidget: () => Promise<void>;
 }>('AttachmentClipboard');
 
 export async function publishShareSession(value: string | null): Promise<boolean> {
@@ -24,6 +23,5 @@ export async function publishShareSession(value: string | null): Promise<boolean
       // The app group container and the Keychain are checked independently by iOS.
     }
   }
-  void native?.reloadClipboardWidget().catch(() => {});
   return succeeded;
 }

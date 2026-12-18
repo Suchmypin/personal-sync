@@ -3,7 +3,6 @@ import ExpoModulesCore
 import Foundation
 import UIKit
 import UniformTypeIdentifiers
-import WidgetKit
 
 public final class AttachmentClipboardModule: Module {
     @MainActor private var uploads: [String: Task<[String: Any], Error>] = [:]
@@ -13,10 +12,6 @@ public final class AttachmentClipboardModule: Module {
 
         AsyncFunction("sharedAppGroups") {
             SharedAppGroup.identifiers
-        }
-
-        AsyncFunction("reloadClipboardWidget") {
-            WidgetCenter.shared.reloadTimelines(ofKind: "LocalSyncClipboard")
         }
 
         AsyncFunction("setServerTrust") { (address: String?, pin: String?) async throws in
