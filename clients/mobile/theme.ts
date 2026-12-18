@@ -83,6 +83,9 @@ function makeTheme(colors: typeof light, dark: boolean) {
   const button = { ...control, paddingVertical: 10, paddingHorizontal: 12 };
   const iconButton = { ...control, width: ui.target };
   const outlinedControl = { ...panel, backgroundColor: colors.control };
+  const entryVisual = {
+    ...iconButton, height: ui.target, overflow: 'hidden', backgroundColor: colors.control,
+  } as const;
   const headerRow = {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingVertical: ui.gap, paddingHorizontal: ui.gutter, gap: ui.gap,
@@ -194,10 +197,8 @@ function makeTheme(colors: typeof light, dark: boolean) {
     historyFilterCount: { color: colors.text, fontSize: ui.detailText, fontWeight: '600', fontVariant: ['tabular-nums'] },
     emptyCard: { ...panel, alignItems: 'flex-start', borderRadius: 20, padding: 16, gap: ui.gap },
     description: { color: colors.muted, fontSize: 14, lineHeight: 20 },
-    entryGlyph: {
-      width: 38, height: 38, alignItems: 'center', justifyContent: 'center',
-      borderRadius: ui.controlRadius, backgroundColor: colors.control,
-    },
+    entryGlyph: entryVisual,
+    textEntryHit: { paddingRight: 0 },
     entryDetails: { alignItems: 'flex-start', gap: 4, marginTop: 4 },
     transferTrack: { height: 4, alignSelf: 'stretch', backgroundColor: colors.control, borderRadius: 999, overflow: 'hidden' },
     transferBar: { height: '100%', backgroundColor: colors.info, borderRadius: 999 },
@@ -235,8 +236,8 @@ function makeTheme(colors: typeof light, dark: boolean) {
       entryBody: { flex: 1, minWidth: 0 },
       cardIcon: iconButton,
       copyChip: iconButton,
-      thumbnail: { width: 38, height: 38, borderRadius: ui.controlRadius, overflow: 'hidden', backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
-      photoThumbnail: { width: ui.target, height: ui.target, borderRadius: ui.controlRadius, overflow: 'hidden', backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
+      thumbnail: entryVisual,
+      photoThumbnail: entryVisual,
       text: { color: colors.text, fontSize: ui.bodyText },
       meta: { color: colors.muted, fontSize: ui.detailText, fontVariant: ['tabular-nums'] },
       status: { color: colors.muted, marginVertical: 4, lineHeight: 20 },

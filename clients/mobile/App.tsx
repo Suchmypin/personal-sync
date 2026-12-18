@@ -156,7 +156,7 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, phot
     <View style={styles.entry}>
       <View style={styles.entryRow}>
         <Pressable
-          style={({ pressed }) => [styles.entryHit, pressed && styles.entryPressed]}
+          style={({ pressed }) => [styles.entryHit, isIOS && !file && styles.textEntryHit, pressed && styles.entryPressed]}
           onPress={() => onPress(entry, failed && transfer ? transfer.action : 'preview')}
           disabled={working}
           accessibilityRole="button"
