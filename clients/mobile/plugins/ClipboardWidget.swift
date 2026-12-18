@@ -85,7 +85,7 @@ private struct ClipboardWidgetView: View {
 
             HStack(spacing: 8) {
                 Button(intent: SendClipboardIntent()) {
-                    Image(systemName: "arrow.up")
+                    Image(systemName: "tray.and.arrow.up")
                         .foregroundStyle(Color(uiColor: .systemBackground))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Color.primary, in: RoundedRectangle(cornerRadius: 12))
