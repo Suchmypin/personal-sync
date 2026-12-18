@@ -25,12 +25,20 @@ enum ClipboardWidgetStatus {
         return nil
     }
 
-    static var connected: Bool { Connection.load() != nil }
+    enum Tone { case success, warning, error }
 
-    static var recent: (label: String, expires: Date)? {
-        guard let defaults, let label = defaults.string(forKey: key) else { return nil }
+    static var recent: (label: String, expires: Date, tone: Tone)? {
+        guard let defaults, let label = defaults.string(forKey: key),
+              let feedback = Feedback(rawValue: label) else { return nil }
         let expires = Date(timeIntervalSince1970: defaults.double(forKey: expiryKey))
-        return expires > .now ? (label, expires) : nil
+        guard expires > .now else { return nil }
+        let tone: Tone
+        switch feedback {
+        case .copied, .sent: tone = .success
+        case .emptyFeed, .emptyClipboard, .textTooLarge, .disconnected: tone = .warning
+        case .revoked, .failed: tone = .error
+        }
+        return (label, expires, tone)
     }
 
     fileprivate static func set(_ feedback: Feedback) {

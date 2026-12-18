@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useReducer, useRef, useState } from 'react';
+import { memo, useContext, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Appearance, AppState, Button as NativeButton, FlatList, Image, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
@@ -10,7 +10,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
 import type { File } from 'expo-file-system';
 import { Image as CachedImage } from 'expo-image';
-import { Check, ChevronRight, CircleAlert, CircleCheck, CirclePlus, ClipboardList, ClipboardPlus, Clock3, Copy, Download, FileText, FolderOpen, Images, Info, LogOut, MessageSquare, Monitor, Moon, Paperclip, Settings, Sun, Type, X } from 'lucide-react-native';
+import { Check, ChevronRight, CircleAlert, CircleCheck, ClipboardList, ClipboardPlus, Clock3, Copy, Download, FileText, FolderOpen, Images, Info, LogOut, MessageSquare, Monitor, Moon, Paperclip, Send, Settings, Sun, Type, X } from 'lucide-react-native';
 import { formatSize, makeStorage, message, Sync, type Entry, type FileEntry, type Session } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
 import { chooseDocuments, choosePhotos, clearReceivedFiles, loadAttachment, localFiles, openAttachment, reserveFiles, setServerTrust } from './files';
@@ -19,6 +19,8 @@ import { publishShareSession } from './shareSession';
 import { isPhoto, PhotoThumbnail, PhotoViewer } from './photos';
 import { TextComposer } from './TextComposer';
 import { CopyLatestButton, CopyMark } from './CopyControls';
+import { HistoryTools } from './HistoryTools';
+import { allHistory, filterHistory } from './history';
 import { darkTheme, iconSize, lightTheme, themePreference, themes, ThemeContext, type StatusTone, type Theme } from './theme';
 
 const isIOS = Platform.OS === 'ios';
@@ -79,11 +81,6 @@ const clipboard = new ClipboardSync(
 );
 const clipboardPreference = 'personal-sync-auto-clipboard';
 const qrReadyMessage = 'Адрес и код заполнены. Нажми «Подключить».';
-const filters = [
-  { value: 'all', label: 'Все' },
-  { value: 'text', label: 'Текст' },
-  { value: 'file', label: 'Файлы' },
-] as const;
 const themeIcons = { auto: Monitor, light: Sun, dark: Moon };
 const statusIcons = { neutral: Info, warning: Clock3, info: Info, success: CircleCheck, error: CircleAlert };
 const entryTime = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -220,7 +217,10 @@ function Button({ title, action, disabled = false, secondary = false }: {
 function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => Promise<void> }) {
   const { colors, styles, dark } = useContext(ThemeContext);
   const { accent, muted } = colors;
-  const [filter, setFilter] = useState<(typeof filters)[number]['value']>('all');
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState(allHistory);
+  const deferredQuery = useDeferredValue(query);
+  const historyList = useRef<FlatList<Entry>>(null);
   const [, update] = useReducer((current: number) => current + 1, 0);
   const [server, setServer] = useState(lanHost ? `https://${lanHost}:8787` : '');
   const [code, setCode] = useState('');
@@ -479,9 +479,20 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
   const settingsDisabled = !!fileFeedback && fileFeedback.state !== 'error';
   const connectionTone: StatusTone = busy ? 'info' : !sync.session ? 'neutral' : connected ? 'success'
     : sync.connection === 'checking' ? 'info' : 'error';
-  const entries = isIOS && filter !== 'all'
-    ? sync.cache.entries.filter((entry) => entry.kind === filter)
-    : sync.cache.entries;
+  const allEntries = sync.cache.entries;
+  const deviceId = sync.session?.device_id;
+  const entries = useMemo(() => isIOS ? filterHistory(allEntries, deferredQuery, filter) : allEntries,
+    [allEntries, deferredQuery, filter]);
+  const hasHistoryFilter = Boolean(deferredQuery.trim() || filter.kind !== 'all' || filter.period !== 'all');
+
+  useEffect(() => {
+    setQuery('');
+    setFilter(allHistory);
+  }, [deviceId]);
+
+  useEffect(() => {
+    if (isIOS) historyList.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [deferredQuery, filter]);
   const notice = toast ?? (feedback ? { label: feedback, tone: 'error' as const } : undefined);
   const NoticeIcon = notice && statusIcons[notice.tone];
 
@@ -526,24 +537,14 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
                 action={() => choose(async () => sharedFiles, clearSharedFiles)} />
             </View>
           )}
-          {isIOS && (
-            <View style={styles.feedTools}>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>История</Text>
-              <View style={styles.segments} accessibilityRole="radiogroup" accessibilityLabel="Записи в истории">
-                {filters.map(({ value, label }) => (
-                  <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: filter === value }}
-                    onPress={() => setFilter(value)}
-                    style={({ pressed }) => [styles.segment, filter === value && styles.segmentSelected, pressed && styles.modalIconPressed]}>
-                    <Text style={[styles.segmentLabel, filter === value && styles.segmentLabelSelected]}>{label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          )}
+          {isIOS && <HistoryTools query={query} filter={filter} resultCount={entries.length}
+            reduceMotion={reduceMotion} onQuery={setQuery} onFilter={setFilter} />}
           <FlatList
             style={styles.feed}
             contentContainerStyle={styles.feedContent}
-            key={isIOS ? filter : undefined}
+            ref={historyList}
+            keyboardShouldPersistTaps={isIOS ? 'handled' : undefined}
+            keyboardDismissMode={isIOS ? 'on-drag' : undefined}
             data={entries}
             initialNumToRender={isIOS ? 6 : undefined}
             windowSize={isIOS ? 5 : undefined}
@@ -552,8 +553,14 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
             ListEmptyComponent={isIOS ? (
               <View style={styles.emptyCard}>
                 <View style={styles.entryGlyph}><ClipboardList size={iconSize.object} color={muted} /></View>
-                <Text style={styles.sectionTitle}>{filter === 'text' ? 'Текста пока нет' : filter === 'file' ? 'Файлов пока нет' : 'История пока пуста'}</Text>
-                <Text style={styles.description}>Отправь запись с этого или другого подключённого устройства.</Text>
+                <Text style={styles.sectionTitle}>{hasHistoryFilter ? 'Ничего не найдено' : 'История пока пуста'}</Text>
+                <Text style={styles.description}>{hasHistoryFilter
+                  ? 'Измени запрос или сбрось фильтры.'
+                  : 'Отправь запись с этого или другого подключённого устройства.'}</Text>
+                {hasHistoryFilter && <Button title="Очистить поиск и фильтры" secondary action={() => {
+                  setQuery('');
+                  setFilter(allHistory);
+                }} />}
               </View>
             ) : <Text style={styles.status}>История пока пуста</Text>}
             maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 24 }}
@@ -595,11 +602,11 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
               <View style={[styles.primaryActions, styles.dockSurface]}>
                 <CopyLatestButton canCopy={!!latestText} copied={latestCopied}
                   onPress={() => { if (latestText) openEntry(latestText); }} />
-                <Pressable accessibilityRole="button" accessibilityLabel="Добавить"
+                <Pressable accessibilityRole="button" accessibilityLabel="Отправить новое"
                   accessibilityState={{ expanded: fileOptions, disabled: fileBusy }}
                   disabled={fileBusy} onPress={() => setFileOptions(true)}
                   style={({ pressed }) => [styles.addButton, pressed && styles.attachSelected, fileBusy && styles.disabled]}>
-                  {fileBusy ? <ActivityIndicator size="small" color={accent} /> : <CirclePlus size={iconSize.object} color={accent} />}
+                  {fileBusy ? <ActivityIndicator size="small" color={accent} /> : <Send size={iconSize.object} color={accent} />}
                 </Pressable>
               </View>
             ) : (
