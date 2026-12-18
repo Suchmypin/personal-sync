@@ -12,7 +12,7 @@ private struct ClipboardEntry: TimelineEntry {
 
 private struct ClipboardProvider: TimelineProvider {
     func placeholder(in context: Context) -> ClipboardEntry {
-        ClipboardEntry(date: .now, status: "Сервер настроен", endpoint: "192.168.1.10:8787", tone: .green)
+        ClipboardEntry(date: .now, status: "Сервер настроен", endpoint: "192.168.1.10:8787", tone: Color(uiColor: LocalSyncDesign.success))
     }
 
     func getSnapshot(in context: Context, completion: @escaping (ClipboardEntry) -> Void) {
@@ -26,19 +26,19 @@ private struct ClipboardProvider: TimelineProvider {
     private func entries() -> [ClipboardEntry] {
         let now = Date.now
         guard let endpoint = Connection.load()?.displayEndpoint else {
-            return [ClipboardEntry(date: now, status: "Не подключено", endpoint: nil, tone: .secondary)]
+            return [ClipboardEntry(date: now, status: "Не подключено", endpoint: nil, tone: Color(uiColor: LocalSyncDesign.muted))]
         }
 
         func ready(at date: Date) -> ClipboardEntry {
-            ClipboardEntry(date: date, status: "Сервер настроен", endpoint: endpoint, tone: .green)
+            ClipboardEntry(date: date, status: "Сервер настроен", endpoint: endpoint, tone: Color(uiColor: LocalSyncDesign.success))
         }
         guard let feedback = ClipboardWidgetStatus.recent else { return [ready(at: now)] }
 
         let tone: Color
         switch feedback.tone {
-        case .success: tone = .green
-        case .warning: tone = .orange
-        case .error: tone = .red
+        case .success: tone = Color(uiColor: LocalSyncDesign.success)
+        case .warning: tone = Color(uiColor: LocalSyncDesign.warning)
+        case .error: tone = Color(uiColor: LocalSyncDesign.error)
         }
         return [ClipboardEntry(date: now, status: feedback.label, endpoint: endpoint, tone: tone),
                 ready(at: feedback.expires)]
@@ -49,7 +49,7 @@ private struct ClipboardWidgetView: View {
     let entry: ClipboardEntry
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: LocalSyncDesign.gap) {
             HStack(alignment: .top, spacing: 6) {
                 Circle()
                     .fill(entry.tone)
@@ -74,35 +74,35 @@ private struct ClipboardWidgetView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 7)
             .padding(.horizontal, 8)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+            .background(Color(uiColor: LocalSyncDesign.control), in: RoundedRectangle(cornerRadius: LocalSyncDesign.controlRadius))
             .accessibilityElement(children: .combine)
 
             Spacer(minLength: 0)
 
-            HStack(spacing: 8) {
+            HStack(spacing: LocalSyncDesign.gap) {
                 Button(intent: SendClipboardIntent()) {
                     Image(systemName: "tray.and.arrow.up")
-                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .foregroundStyle(Color(uiColor: LocalSyncDesign.onPrimary))
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Color.primary, in: RoundedRectangle(cornerRadius: 12))
+                        .background(Color(uiColor: LocalSyncDesign.primary), in: RoundedRectangle(cornerRadius: LocalSyncDesign.controlRadius))
                 }
                 .accessibilityLabel("Отправить текст из буфера обмена")
 
                 Button(intent: CopyLatestIntent()) {
                     Image(systemName: "doc.on.doc")
-                        .foregroundStyle(Color.primary)
+                        .foregroundStyle(Color(uiColor: LocalSyncDesign.text))
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                        .background(Color(uiColor: LocalSyncDesign.control), in: RoundedRectangle(cornerRadius: LocalSyncDesign.controlRadius))
                 }
                 .accessibilityLabel("Скопировать последнее сообщение")
             }
-            .font(.system(size: 18, weight: .medium))
+            .font(.system(size: LocalSyncDesign.actionIcon, weight: .semibold))
             .symbolRenderingMode(.monochrome)
             .buttonStyle(.plain)
             .disabled(entry.endpoint == nil)
             .opacity(entry.endpoint == nil ? 0.45 : 1)
         }
-        .containerBackground(.background, for: .widget)
+        .containerBackground(Color(uiColor: LocalSyncDesign.background), for: .widget)
     }
 }
 

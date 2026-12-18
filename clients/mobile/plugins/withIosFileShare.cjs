@@ -1,10 +1,42 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const plist = require('@expo/plist').default;
+const design = require('../ios-design.json');
 const { withDangerousMod, withEntitlementsPlist, withXcodeProject } = require('@expo/config-plugins');
 const { withShareExtensionXcodeProject } = require(
   'expo-sharing/plugin/build/ios/withShareExtensionXcodeProject',
 );
+
+const designSource = 'LocalSyncDesign.swift';
+
+function nativeDesignSource() {
+  const colors = Object.entries(design.light).map(([name, light]) =>
+    `    static let ${name} = adaptive(0x${light.slice(1)}, 0x${design.dark[name].slice(1)})`
+  );
+  const metrics = Object.entries(design.size).map(([name, value]) => `    static let ${name}: CGFloat = ${value}`);
+  const icons = Object.entries(design.icons).map(([name, value]) =>
+    `    static let ${name}Icon: CGFloat = ${value}`
+  );
+  return `// Generated from ios-design.json by the Expo config plugin.
+import UIKit
+
+enum LocalSyncDesign {
+${[...colors, ...metrics, ...icons].join('\n')}
+
+    private static func adaptive(_ light: UInt32, _ dark: UInt32) -> UIColor {
+        UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(
+                red: CGFloat((rgb >> 16) & 255) / 255,
+                green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255,
+                alpha: 1
+            )
+        }
+    }
+}
+`;
+}
 
 module.exports = function withIosFileShare(config) {
   const targetName = 'PersonalSyncShare';
@@ -13,7 +45,8 @@ module.exports = function withIosFileShare(config) {
   const trustSource = 'ServerTrust.swift';
   const connection = 'Connection.swift';
   const widgetCopies = { 'WidgetConnection.swift': connection, 'WidgetServerTrust.swift': trustSource };
-  const widgetSources = ['ClipboardActions.swift', 'ClipboardWidget.swift', ...Object.keys(widgetCopies)];
+  const shareSources = [source, connection, trustSource, designSource];
+  const widgetSources = ['ClipboardActions.swift', 'ClipboardWidget.swift', ...Object.keys(widgetCopies), designSource];
   const groups = 'com.apple.security.application-groups';
   const group = 'group.app.personalsync.shared';
   config = withEntitlementsPlist(config, (mod) => {
@@ -57,7 +90,7 @@ module.exports = function withIosFileShare(config) {
   };
   config = withDangerousMod(config, ['ios', (mod) => {
     for (const [name, info, sources] of [
-      [targetName, xml, [source, connection, trustSource]],
+      [targetName, xml, shareSources],
       [widgetTarget, widgetPlist, widgetSources],
     ]) {
       const target = path.join(mod.modRequest.platformProjectRoot, name);
@@ -65,6 +98,10 @@ module.exports = function withIosFileShare(config) {
       fs.writeFileSync(path.join(target, 'Info.plist'), plist.build(info));
       fs.writeFileSync(path.join(target, name + '.entitlements'), plist.build({ [groups]: [group] }));
       for (const file of sources) {
+        if (file === designSource) {
+          fs.writeFileSync(path.join(target, file), nativeDesignSource());
+          continue;
+        }
         const shared = widgetCopies[file] ?? file;
         const from = shared === trustSource ? '../modules/attachment-clipboard/ios' : '.';
         fs.copyFileSync(path.join(__dirname, from, shared), path.join(target, file));
@@ -91,7 +128,7 @@ module.exports = function withIosFileShare(config) {
     bundleIdentifier: config.ios.bundleIdentifier + '.share',
     deploymentTarget: '16.4',
     shareExtensionFiles: {
-      swiftFiles: [source, connection, trustSource], intentFiles: [], assetDirectories: [],
+      swiftFiles: shareSources, intentFiles: [], assetDirectories: [],
     },
   });
   return withShareExtensionXcodeProject(config, {

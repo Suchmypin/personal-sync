@@ -62,42 +62,19 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
     private var didPrepare = false
     private var preparation: Task<Void, Never>?
     private var previewFiles: [Attachment] = []
-    private static let surface = adaptive(light: 0xf3f3f3, dark: 0x121213)
-    private static let panel = adaptive(light: 0xffffff, dark: 0x1e1e20)
-    private static let control = adaptive(light: 0xf1f1f1, dark: 0x2a2a2d)
-    private static let ink = adaptive(light: 0x181819, dark: 0xf4f4f5)
-    private static let muted = adaptive(light: 0x5f5f61, dark: 0xb7b7bd)
-    private static let onPrimary = adaptive(light: 0xffffff, dark: 0x18181a)
-    private static let success = adaptive(light: 0x116442, dark: 0xa3e6ba)
-    private static let successFill = adaptive(light: 0xe1f6e9, dark: 0x20372b)
-    private static let errorFill = adaptive(light: 0xfbe7e7, dark: 0x43272d)
-    private static let errorInk = adaptive(light: 0xa12c3c, dark: 0xffb2b9)
-
-    private static func adaptive(light: UInt32, dark: UInt32) -> UIColor {
-        UIColor { traits in
-            let rgb = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(
-                red: CGFloat((rgb >> 16) & 255) / 255,
-                green: CGFloat((rgb >> 8) & 255) / 255,
-                blue: CGFloat(rgb & 255) / 255,
-                alpha: 1
-            )
-        }
-    }
-
     override func viewDidLoad() {
         super.viewDidLoad()
         launchLog.notice("Share controller loaded")
-        view.backgroundColor = Self.surface
+        view.backgroundColor = LocalSyncDesign.background
         serverStatus.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
         serverStatus.accessibilityTraits.insert(.header)
         serverStatus.adjustsFontForContentSizeCategory = true
         serverStatus.numberOfLines = 0
-        serverEndpoint.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .monospacedDigitSystemFont(ofSize: 15, weight: .medium))
+        serverEndpoint.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .monospacedDigitSystemFont(ofSize: LocalSyncDesign.bodyText, weight: .medium))
         serverEndpoint.adjustsFontForContentSizeCategory = true
         serverEndpoint.numberOfLines = 0
         serverEndpoint.lineBreakMode = .byCharWrapping
-        serverEndpoint.textColor = Self.muted
+        serverEndpoint.textColor = LocalSyncDesign.muted
         serverStatusIcon.contentMode = .center
         serverStatusIcon.widthAnchor.constraint(equalToConstant: 16).isActive = true
         serverStatusIcon.accessibilityElementsHidden = true
@@ -110,19 +87,19 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         serverBadge.layer.cornerRadius = 13
         updateServerStatus(Connection.load())
         status.numberOfLines = 0
-        status.textColor = Self.muted
+        status.textColor = LocalSyncDesign.muted
         status.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 14, weight: .medium))
         status.adjustsFontForContentSizeCategory = true
         var sendStyle = UIButton.Configuration.filled()
         sendStyle.title = "Отправить"
         sendStyle.cornerStyle = .fixed
-        sendStyle.background.cornerRadius = 12
-        sendStyle.baseBackgroundColor = Self.ink
-        sendStyle.baseForegroundColor = Self.onPrimary
-        sendStyle.image = UIImage(systemName: "tray.and.arrow.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
+        sendStyle.background.cornerRadius = LocalSyncDesign.controlRadius
+        sendStyle.baseBackgroundColor = LocalSyncDesign.text
+        sendStyle.baseForegroundColor = LocalSyncDesign.onPrimary
+        sendStyle.image = UIImage(systemName: "tray.and.arrow.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: LocalSyncDesign.actionIcon, weight: .semibold))
         let semibold = UIConfigurationTextAttributesTransformer { incoming in
             var attributes = incoming
-            attributes.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+            attributes.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: LocalSyncDesign.bodyText, weight: .semibold))
             return attributes
         }
         sendStyle.titleTextAttributesTransformer = semibold
@@ -133,16 +110,16 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         cancelStyle.title = "Отмена"
         cancelStyle.titleTextAttributesTransformer = semibold
         cancelStyle.cornerStyle = .fixed
-        cancelStyle.background.cornerRadius = 12
-        cancelStyle.baseBackgroundColor = Self.control
-        cancelStyle.baseForegroundColor = Self.ink
+        cancelStyle.background.cornerRadius = LocalSyncDesign.controlRadius
+        cancelStyle.baseBackgroundColor = LocalSyncDesign.control
+        cancelStyle.baseForegroundColor = LocalSyncDesign.text
         cancelStyle.contentInsets = sendStyle.contentInsets
         cancel.configuration = cancelStyle
         preview.axis = .vertical
         preview.spacing = 8
         preview.isHidden = true
-        indicator.progressTintColor = Self.ink
-        indicator.trackTintColor = Self.control
+        indicator.progressTintColor = LocalSyncDesign.text
+        indicator.trackTintColor = LocalSyncDesign.control
         indicator.isHidden = true
         send.addTarget(self, action: #selector(startUpload), for: .touchUpInside)
         cancel.addTarget(self, action: #selector(close), for: .touchUpInside)
@@ -152,8 +129,8 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         serverCard.spacing = 8
         serverCard.isLayoutMarginsRelativeArrangement = true
         serverCard.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
-        serverCard.backgroundColor = Self.panel
-        serverCard.layer.cornerRadius = 24
+        serverCard.backgroundColor = LocalSyncDesign.panel
+        serverCard.layer.cornerRadius = LocalSyncDesign.panelRadius
         let content = UIStackView(arrangedSubviews: [serverCard, preview])
         content.axis = .vertical
         content.spacing = 12
@@ -176,19 +153,19 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         content.translatesAutoresizingMaskIntoConstraints = false
         footer.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            send.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
-            cancel.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            send.heightAnchor.constraint(greaterThanOrEqualToConstant: LocalSyncDesign.target),
+            cancel.heightAnchor.constraint(greaterThanOrEqualToConstant: LocalSyncDesign.target),
             scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -12),
             scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 16),
-            content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -16),
-            content.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 16),
-            content.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -16),
+            content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: LocalSyncDesign.gutter),
+            content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -LocalSyncDesign.gutter),
+            content.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: LocalSyncDesign.gutter),
+            content.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -LocalSyncDesign.gutter),
             content.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40),
-            footer.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-            footer.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            footer.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: LocalSyncDesign.gutter),
+            footer.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -LocalSyncDesign.gutter),
             footer.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
         ])
         send.isEnabled = false
@@ -197,16 +174,16 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
     private func setServerBadge(_ label: String, icon: String, ink: UIColor, fill: UIColor) {
         serverStatus.text = label
         serverStatus.textColor = ink
-        serverStatusIcon.image = UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold))
+        serverStatusIcon.image = UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: LocalSyncDesign.statusIcon, weight: .semibold))
         serverStatusIcon.tintColor = ink
         serverBadge.backgroundColor = fill
     }
 
     private func updateServerStatus(_ connection: Connection?) {
         if connection == nil {
-            setServerBadge("Не подключено", icon: "info.circle", ink: Self.muted, fill: Self.control)
+            setServerBadge("Не подключено", icon: "info.circle", ink: LocalSyncDesign.muted, fill: LocalSyncDesign.control)
         } else {
-            setServerBadge("Сервер настроен", icon: "checkmark.circle", ink: Self.success, fill: Self.successFill)
+            setServerBadge("Сервер настроен", icon: "checkmark.circle", ink: LocalSyncDesign.success, fill: LocalSyncDesign.copySuccessFill)
         }
         serverEndpoint.text = connection?.displayEndpoint
         serverEndpoint.isHidden = serverEndpoint.text == nil
@@ -222,7 +199,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
 
     private func prepareAttachments() {
         send.isEnabled = false
-        status.textColor = Self.muted
+        status.textColor = LocalSyncDesign.muted
         status.text = "Подготавливаем вложения…"
         activity.startAnimating()
         preparation = Task {
@@ -239,7 +216,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
             } catch is CancellationError {
                 return
             } catch {
-                status.textColor = Self.errorInk
+                status.textColor = LocalSyncDesign.error
                 status.text = error.localizedDescription
             }
         }
@@ -260,7 +237,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
                 let label = UILabel()
                 label.font = .preferredFont(forTextStyle: .subheadline)
                 label.adjustsFontForContentSizeCategory = true
-                label.textColor = Self.ink
+                label.textColor = LocalSyncDesign.text
                 label.numberOfLines = 4
                 label.text = value
                 preview.addArrangedSubview(label)
@@ -269,10 +246,12 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
                 let canPreview = index != nil
                 let row = UIButton(type: .system)
                 var appearance = UIButton.Configuration.filled()
-                appearance.baseForegroundColor = Self.ink
-                appearance.baseBackgroundColor = Self.panel
+                appearance.baseForegroundColor = LocalSyncDesign.text
+                appearance.baseBackgroundColor = LocalSyncDesign.panel
+                appearance.background.strokeColor = LocalSyncDesign.border
+                appearance.background.strokeWidth = 0.5
                 appearance.cornerStyle = .fixed
-                appearance.background.cornerRadius = 12
+                appearance.background.cornerRadius = LocalSyncDesign.rowRadius
                 appearance.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
                 row.configuration = appearance
                 row.contentHorizontalAlignment = .leading
@@ -282,26 +261,26 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
                 }
 
                 let photo = isImage(file) ? imagePreview(file.url, maxPixels: 160) : nil
-                let symbol = UIImage(systemName: "doc.text", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
+                let symbol = UIImage(systemName: "doc.text", withConfiguration: UIImage.SymbolConfiguration(pointSize: LocalSyncDesign.objectIcon, weight: .semibold))
                 let visual = UIImageView(image: photo ?? symbol)
-                visual.tintColor = Self.muted
-                visual.backgroundColor = Self.control
+                visual.tintColor = LocalSyncDesign.muted
+                visual.backgroundColor = LocalSyncDesign.control
                 visual.contentMode = photo == nil ? .center : .scaleAspectFill
-                visual.layer.cornerRadius = 8
+                visual.layer.cornerRadius = LocalSyncDesign.controlRadius
                 visual.clipsToBounds = true
-                visual.widthAnchor.constraint(equalToConstant: 48).isActive = true
-                visual.heightAnchor.constraint(equalToConstant: 48).isActive = true
+                visual.widthAnchor.constraint(equalToConstant: LocalSyncDesign.target).isActive = true
+                visual.heightAnchor.constraint(equalToConstant: LocalSyncDesign.target).isActive = true
 
                 let name = UILabel()
-                name.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+                name.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: LocalSyncDesign.bodyText, weight: .semibold))
                 name.adjustsFontForContentSizeCategory = true
-                name.textColor = Self.ink
+                name.textColor = LocalSyncDesign.text
                 name.numberOfLines = 0
                 name.text = file.name
                 let size = UILabel()
-                size.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 12, weight: .medium))
+                size.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: LocalSyncDesign.detailText, weight: .medium))
                 size.adjustsFontForContentSizeCategory = true
-                size.textColor = Self.muted
+                size.textColor = LocalSyncDesign.muted
                 size.text = ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)
                 let labels = UIStackView(arrangedSubviews: [name, size])
                 labels.axis = .vertical
@@ -310,8 +289,8 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
                 content.alignment = .center
                 content.spacing = 10
                 if canPreview {
-                    let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)))
-                    chevron.tintColor = Self.muted
+                    let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: LocalSyncDesign.statusIcon, weight: .semibold)))
+                    chevron.tintColor = LocalSyncDesign.muted
                     chevron.setContentHuggingPriority(.required, for: .horizontal)
                     chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
                     content.addArrangedSubview(chevron)
@@ -377,7 +356,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         guard progress == nil, preparation == nil, !items.isEmpty else { return }
         send.isEnabled = false
         activity.startAnimating()
-        status.textColor = Self.muted
+        status.textColor = LocalSyncDesign.muted
         indicator.progress = 0
         indicator.isHidden = false
         progress = Task {
@@ -408,13 +387,13 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
                     item.removeTemporaryFile()
                     indicator.setProgress(Float(total - items.count) / Float(total), animated: !UIAccessibility.isReduceMotionEnabled)
                 }
-                status.textColor = Self.success
+                status.textColor = LocalSyncDesign.success
                 status.text = "Отправлено"
                 extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
             } catch is CancellationError {
                 return
             } catch {
-                status.textColor = Self.errorInk
+                status.textColor = LocalSyncDesign.error
                 status.text = error.localizedDescription
                 renderPreview()
                 indicator.isHidden = true
@@ -560,7 +539,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200, 201: return
         case 401:
-            setServerBadge("Доступ отозван", icon: "exclamationmark.circle", ink: Self.errorInk, fill: Self.errorFill)
+            setServerBadge("Доступ отозван", icon: "exclamationmark.circle", ink: LocalSyncDesign.error, fill: LocalSyncDesign.errorFill)
             send.isHidden = true
             throw ShareFailure("Подключение отозвано. Подключись заново в LocalSync.")
         case 413:
@@ -597,7 +576,7 @@ private final class AttachmentPhotoViewController: UIViewController, UIScrollVie
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(white: 0.09, alpha: 1)
+        view.backgroundColor = LocalSyncDesign.media
         titleLabel.textColor = .white
         titleLabel.font = .preferredFont(forTextStyle: .headline)
         titleLabel.adjustsFontForContentSizeCategory = true
@@ -643,8 +622,8 @@ private final class AttachmentPhotoViewController: UIViewController, UIScrollVie
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
-            header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
-            header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
+            header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: LocalSyncDesign.gutter),
+            header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -LocalSyncDesign.gutter),
             imageScroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 8),
             imageScroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -8),
             imageScroll.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
@@ -700,16 +679,16 @@ private final class AttachmentPhotoViewController: UIViewController, UIScrollVie
     private func control(_ symbol: String, label: String, action: @escaping () -> Void) -> UIButton {
         let button = UIButton(type: .system)
         var style = UIButton.Configuration.filled()
-        style.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
-        style.baseForegroundColor = .white
-        style.baseBackgroundColor = UIColor(white: 0.17, alpha: 1)
+        style.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: LocalSyncDesign.actionIcon, weight: .semibold))
+        style.baseForegroundColor = LocalSyncDesign.mediaInk
+        style.baseBackgroundColor = LocalSyncDesign.mediaControl
         style.cornerStyle = .fixed
-        style.background.cornerRadius = 12
+        style.background.cornerRadius = LocalSyncDesign.controlRadius
         button.configuration = style
         button.accessibilityLabel = label
         button.addAction(UIAction { _ in action() }, for: .touchUpInside)
-        button.widthAnchor.constraint(equalToConstant: 48).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        button.widthAnchor.constraint(equalToConstant: LocalSyncDesign.target).isActive = true
+        button.heightAnchor.constraint(equalToConstant: LocalSyncDesign.target).isActive = true
         return button
     }
 }

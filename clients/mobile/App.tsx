@@ -119,7 +119,7 @@ function AttachmentPreview({ entry, session }: { entry: FileEntry; session: Sess
 
 type SendSource = 'text' | 'media' | 'document';
 type FileAction = 'preview' | 'copy' | 'share';
-type FileFeedback = { id: string; state: 'download' | 'open' | 'error'; progress?: number; action: FileAction };
+type FileFeedback = { id: string; state: 'download' | 'open' | 'downloadError' | 'actionError'; progress?: number; action: FileAction };
 
 const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, photoVisible, online, reduceMotion, onPress }: {
   entry: Entry;
@@ -135,27 +135,29 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, phot
   const file = entry.kind === 'file';
   const large = isIOS && file && isPhoto(entry);
   const working = transfer?.state === 'download' || transfer?.state === 'open';
+  const failed = transfer?.state === 'downloadError' || transfer?.state === 'actionError';
   const caption = transfer?.state === 'download' ? `Загрузка…${transfer.progress ? ` ${transfer.progress}%` : ''}`
     : transfer?.state === 'open' ? 'Файл готов'
-    : transfer?.state === 'error' ? 'Сбой · Повторить'
+    : transfer?.state === 'downloadError' ? 'Не удалось скачать · Повторить'
+    : transfer?.state === 'actionError' ? 'Не удалось выполнить действие · Повторить'
     : file ? formatSize(entry.file_size) : undefined;
   const text = file ? entry.file_name : entry.text;
   const timestamp = Date.parse(entry.created_at);
   const metadata = [file ? formatSize(entry.file_size) : '', Number.isFinite(timestamp) ? entryTime.format(timestamp) : '']
     .filter(Boolean).join(' · ');
   const progress = transfer?.state === 'download' ? transfer.progress : undefined;
-  const transferTone = transfer?.state === 'error' ? 'error' : transfer?.state === 'open' ? 'success' : 'info';
+  const transferTone = failed ? 'error' : transfer?.state === 'open' ? 'success' : 'info';
   return (
     <View style={styles.entry}>
       <View style={styles.entryRow}>
         <Pressable
           style={({ pressed }) => [styles.entryHit, pressed && styles.entryPressed]}
-          onPress={() => onPress(entry, transfer?.state === 'error' ? transfer.action : 'preview')}
+          onPress={() => onPress(entry, failed && transfer ? transfer.action : 'preview')}
           disabled={working}
           accessibilityRole="button"
           accessibilityLabel={isIOS ? [text, metadata, transfer && caption].filter(Boolean).join(', ') : text}
           accessibilityState={{ busy: working, disabled: working }}
-          accessibilityHint={transfer?.state === 'error' ? 'Повторяет действие' : file ? 'Открывает предпросмотр файла' : 'Копирует текст'}>
+          accessibilityHint={failed ? 'Повторяет действие' : file ? 'Открывает предпросмотр файла' : 'Копирует текст'}>
           {large && session ? (
             <PhotoThumbnail key={session.device_id} entry={entry} session={session}
               visible={photoVisible} online={online} reduceMotion={reduceMotion} />
@@ -175,7 +177,7 @@ const FeedCard = memo(function FeedCard({ entry, session, copied, transfer, phot
                   </View>
                 )}
               </View>
-            ) : caption && <Text numberOfLines={1} style={[styles.meta, transfer?.state === 'error' && styles.errorText]}>{caption}</Text>}
+            ) : caption && <Text numberOfLines={1} style={[styles.meta, failed && styles.errorText]}>{caption}</Text>}
           </View>
           {!file && (isIOS ? (
             <CopyMark copied={copied} />
@@ -356,12 +358,14 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
     downloading.current = true;
     const version = historyVersion.current;
     setFileFeedback({ id: entry.id, state: 'download', action });
+    let awaitingDownload = true;
     void loadAttachment(
       sync.session, entry,
       (progress) => {
         if (version === historyVersion.current) setFileFeedback({ id: entry.id, state: 'download', progress, action });
       },
     ).then(async (file) => {
+      awaitingDownload = false;
       if (version !== historyVersion.current) return;
       setFileFeedback({ id: entry.id, state: 'open', action });
       if (isIOS && action === 'preview' && isPhoto(entry)) {
@@ -374,7 +378,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
       }
       setFileFeedback(undefined);
     }).catch(() => {
-      if (version === historyVersion.current) setFileFeedback({ id: entry.id, state: 'error', action });
+      if (version === historyVersion.current) setFileFeedback({ id: entry.id, state: awaitingDownload ? 'downloadError' : 'actionError', action });
     })
       .finally(() => { downloading.current = false; });
   }).current;
@@ -393,7 +397,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
       try {
         const files = await picker();
         if (!files.length) return;
-        const { accepted, rejected } = reserveFiles(files);
+        const { accepted, rejected } = await reserveFiles(files);
         try {
           await sync.sendFiles(accepted);
           if (accepted.length === files.length) afterQueued?.();
@@ -477,7 +481,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
       error: 'Ошибка синхронизации',
     })[sync.connection];
 
-  const settingsDisabled = !!fileFeedback && fileFeedback.state !== 'error';
+  const settingsDisabled = fileFeedback?.state === 'download' || fileFeedback?.state === 'open';
   const connectionTone: StatusTone = busy ? 'info' : !sync.session ? 'neutral' : connected ? 'success'
     : sync.connection === 'checking' ? 'info' : 'error';
   const allEntries = sync.cache.entries;

@@ -47,7 +47,7 @@ export async function choosePhotos(): Promise<Picked[]> {
   }));
 }
 
-export function reserveFiles(items: Picked[]): { accepted: PendingFile[]; rejected: number } {
+export async function reserveFiles(items: Picked[]): Promise<{ accepted: PendingFile[]; rejected: number }> {
   const accepted: PendingFile[] = [];
   let rejected = 0;
   outbox.create({ idempotent: true, intermediates: true });
@@ -60,7 +60,7 @@ export function reserveFiles(items: Picked[]): { accepted: PendingFile[]; reject
     const id = randomUUID();
     const copy = new File(outbox, id);
     try {
-      source.copy(copy);
+      await source.copy(copy);
       const name = item.name.replace(/[\\/\x00-\x1F\x7F]/g, '_').trim() || 'Вложение';
       accepted.push({ id, name, uri: copy.uri });
     } catch {
@@ -186,7 +186,8 @@ async function downloadAttachment(
     if (signal.aborted) throw new Error('download_cancelled');
     if (temporary.size !== entry.file_size) throw new Error('incomplete_download');
     if (file.exists) file.delete();
-    temporary.move(file);
+    // The preview and share sheet must only receive a finalized file.
+    temporary.moveSync(file);
   } catch (error) {
     if (temporary.exists) temporary.delete();
     throw error;
