@@ -43,14 +43,11 @@ struct CopyLatestIntent: AppIntent {
     static let isDiscoverable = false
 
     @available(iOS 26.0, *)
-    static var supportedModes: IntentModes {
-        if #available(iOS 27.0, *) { return .background }
-        return .foreground(.dynamic)
-    }
+    static let supportedModes: IntentModes = .foreground(.dynamic)
 
     #if compiler(>=6.4)
     @available(iOS 27.0, *)
-    static var allowedExecutionTargets: IntentExecutionTargets { .main }
+    static let allowedExecutionTargets: IntentExecutionTargets = .main
     #endif
 
     private static let log = Logger(subsystem: "app.personalsync.mobile", category: "WidgetClipboard")
