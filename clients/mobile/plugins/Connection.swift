@@ -12,6 +12,14 @@ struct Connection: Decodable {
         case pin = "tls_spki_sha256"
     }
 
+    var displayEndpoint: String? {
+        guard let parts = URLComponents(url: base, resolvingAgainstBaseURL: false),
+              let host = parts.host, !host.isEmpty else { return nil }
+
+        let address = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        return "\(address):\(parts.port ?? 443)"
+    }
+
     static var groups: [String] {
         let group = "group.app.personalsync.shared"
         let signingTeam = Bundle.main.bundleIdentifier?.split(separator: ".").first {

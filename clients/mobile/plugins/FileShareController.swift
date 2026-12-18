@@ -31,7 +31,8 @@ private enum SharedItem {
 }
 
 final class FileShareController: UIViewController {
-    private let titleLabel = UILabel()
+    private let serverStatus = UILabel()
+    private let serverEndpoint = UILabel()
     private let status = UILabel()
     private let preview = UIStackView()
     private let activity = UIActivityIndicatorView(style: .medium)
@@ -68,12 +69,16 @@ final class FileShareController: UIViewController {
         super.viewDidLoad()
         launchLog.notice("Share controller loaded")
         view.backgroundColor = Self.surface
-        titleLabel.text = "Отправить в LocalSync"
-        titleLabel.font = .preferredFont(forTextStyle: .title2)
-        titleLabel.textColor = Self.ink
-        titleLabel.accessibilityTraits.insert(.header)
-        titleLabel.adjustsFontForContentSizeCategory = true
-        titleLabel.numberOfLines = 0
+        serverStatus.font = .preferredFont(forTextStyle: .headline)
+        serverStatus.accessibilityTraits.insert(.header)
+        serverStatus.adjustsFontForContentSizeCategory = true
+        serverStatus.numberOfLines = 0
+        serverEndpoint.font = .preferredFont(forTextStyle: .subheadline)
+        serverEndpoint.adjustsFontForContentSizeCategory = true
+        serverEndpoint.numberOfLines = 0
+        serverEndpoint.lineBreakMode = .byCharWrapping
+        serverEndpoint.textColor = Self.muted
+        updateServerStatus(Connection.load())
         status.numberOfLines = 0
         status.textColor = Self.muted
         status.font = .preferredFont(forTextStyle: .footnote)
@@ -108,7 +113,14 @@ final class FileShareController: UIViewController {
         indicator.isHidden = true
         send.addTarget(self, action: #selector(startUpload), for: .touchUpInside)
         cancel.addTarget(self, action: #selector(close), for: .touchUpInside)
-        let content = UIStackView(arrangedSubviews: [titleLabel, preview])
+        let serverCard = UIStackView(arrangedSubviews: [serverStatus, serverEndpoint])
+        serverCard.axis = .vertical
+        serverCard.spacing = 4
+        serverCard.isLayoutMarginsRelativeArrangement = true
+        serverCard.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
+        serverCard.backgroundColor = Self.panel
+        serverCard.layer.cornerRadius = 16
+        let content = UIStackView(arrangedSubviews: [serverCard, preview])
         content.axis = .vertical
         content.spacing = 12
         let statusRow = UIStackView(arrangedSubviews: [activity, status])
@@ -146,7 +158,13 @@ final class FileShareController: UIViewController {
             footer.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
         ])
         send.isEnabled = false
-        status.text = "В личное хранилище"
+    }
+
+    private func updateServerStatus(_ connection: Connection?) {
+        serverStatus.text = connection == nil ? "Не подключено" : "Сервер настроен"
+        serverStatus.textColor = connection == nil ? Self.muted : Self.success
+        serverEndpoint.text = connection?.displayEndpoint
+        serverEndpoint.isHidden = serverEndpoint.text == nil
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -246,7 +264,9 @@ final class FileShareController: UIViewController {
                 progress = nil
             }
             do {
-                guard let target = Connection.load() else {
+                let connection = Connection.load()
+                updateServerStatus(connection)
+                guard let target = connection else {
                     send.isHidden = true
                     throw ShareFailure("Открой LocalSync и проверь подключение.")
                 }
@@ -419,6 +439,8 @@ final class FileShareController: UIViewController {
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200, 201: return
         case 401:
+            serverStatus.text = "Доступ отозван"
+            serverStatus.textColor = Self.errorInk
             send.isHidden = true
             throw ShareFailure("Подключение отозвано. Подключись заново в LocalSync.")
         case 413:

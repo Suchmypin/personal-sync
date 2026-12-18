@@ -25,14 +25,10 @@ private struct ClipboardProvider: TimelineProvider {
 
     private func entries() -> [ClipboardEntry] {
         let now = Date.now
-        guard let connection = Connection.load(),
-              let parts = URLComponents(url: connection.base, resolvingAgainstBaseURL: false),
-              let host = parts.host, !host.isEmpty else {
+        guard let endpoint = Connection.load()?.displayEndpoint else {
             return [ClipboardEntry(date: now, status: "Не подключено", endpoint: nil, tone: .secondary)]
         }
 
-        let address = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
-        let endpoint = "\(address):\(parts.port ?? 443)"
         func ready(at date: Date) -> ClipboardEntry {
             ClipboardEntry(date: date, status: "Сервер настроен", endpoint: endpoint, tone: .green)
         }
