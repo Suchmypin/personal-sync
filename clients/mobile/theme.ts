@@ -159,7 +159,6 @@ function makeTheme(colors: typeof light, dark: boolean) {
     sourceOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.42)' },
     sourcePanel: { backgroundColor: colors.panel, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 8, paddingHorizontal: 16, paddingBottom: 8 },
     sourceHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingLeft: 8 },
-    sourceTitle: { flex: 1, fontSize: 17, fontWeight: '600', color: colors.text },
     sourceRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 9, paddingHorizontal: 8 },
     sourceSeparator: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hovered },
     notice: { position: 'absolute', bottom: '100%', alignSelf: 'center', zIndex: 2, maxWidth: '96%', borderRadius: 14, paddingVertical: 9, paddingHorizontal: 15, backgroundColor: colors.notice },
@@ -218,7 +217,7 @@ function makeTheme(colors: typeof light, dark: boolean) {
     formPanel: { ...panel, borderRadius: 24, padding: 16, gap: 12 },
     field: { gap: 6 },
     fieldLabel: { color: colors.text, fontSize: 14, fontWeight: '600' },
-    modalIcon: { width: 48, height: 48, borderRadius: 12, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.control },
+    modalIcon: { ...panel, width: 48, height: 48, borderRadius: 12, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.control },
     modalIconPressed: { backgroundColor: colors.hovered },
     dockSurface: {
       ...panel, ...shadow, borderRadius: 20, padding: 6,
@@ -262,7 +261,6 @@ function makeTheme(colors: typeof light, dark: boolean) {
       sourceOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(24,24,26,0.28)' },
       sourcePanel: { ...panel, maxHeight: '85%', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 12, paddingHorizontal: 16, paddingBottom: 12 },
       sourceHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingBottom: 12 },
-      sourceTitle: { flex: 1, fontSize: 22, fontWeight: '700', color: colors.text, letterSpacing: -0.5 },
       sourceRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, paddingHorizontal: 8, borderRadius: 12 },
       sourceSeparator: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
       notice: {
@@ -284,7 +282,7 @@ function makeTheme(colors: typeof light, dark: boolean) {
       settingsFootnote: { color: colors.muted, fontSize: 13, marginHorizontal: 5, marginTop: 8 },
       settingsValue: { flex: 2, minWidth: 0, color: colors.muted, fontSize: 14, textAlign: 'right' },
       settingsError: { color: colors.error },
-      sheetHeading: { flex: 1, color: colors.text, fontSize: 26, fontWeight: '700', letterSpacing: -0.65 },
+      sheetHeading: { flex: 1, color: colors.text, fontSize: 24, fontWeight: '700', letterSpacing: -0.65 },
       composerContent: { flex: 1, gap: 12, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 },
       composerInput: { flex: 1, textAlignVertical: 'top', fontSize: 17, padding: 16 },
       composerSend: { ...button, flex: 1, flexDirection: 'row', gap: 8, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },

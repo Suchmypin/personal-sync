@@ -10,7 +10,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { fetch } from 'expo/fetch';
 import type { File } from 'expo-file-system';
 import { Image as CachedImage } from 'expo-image';
-import { Check, ChevronRight, CircleAlert, CircleCheck, ClipboardList, ClipboardPlus, Clock3, Copy, Download, FileText, FolderOpen, Images, Info, LogOut, MessageSquare, Monitor, Moon, Paperclip, Settings, SquarePen, Sun, Type, X } from 'lucide-react-native';
+import { Check, ChevronRight, CircleAlert, CircleCheck, ClipboardList, ClipboardPlus, Clock3, Copy, Download, FileText, FolderOpen, Images, Info, LogOut, MessageSquare, Monitor, Moon, Paperclip, Settings, SquarePen, Sun, Type } from 'lucide-react-native';
 import { formatSize, makeStorage, message, Sync, type Entry, type FileEntry, type Session } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
 import { chooseDocuments, choosePhotos, clearReceivedFiles, loadAttachment, localFiles, openAttachment, reserveFiles, setServerTrust } from './files';
@@ -22,6 +22,7 @@ import { CopyLatestButton, CopyMark } from './CopyControls';
 import { HistoryTools } from './HistoryTools';
 import { allHistory, filterHistory } from './history';
 import { darkTheme, iconSize, lightTheme, themePreference, themes, ThemeContext, type StatusTone, type Theme } from './theme';
+import { CloseButton } from './CloseButton';
 
 const isIOS = Platform.OS === 'ios';
 const canAutoClipboard = Platform.OS === 'android';
@@ -639,12 +640,8 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
                     style={StyleSheet.absoluteFill} onPress={() => setFileOptions(false)} />
                   <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sourcePanel} accessibilityViewIsModal>
                     <View style={styles.sourceHeader}>
-                      <Text accessibilityRole="header" style={styles.sourceTitle}>Что отправить?</Text>
-                      <Pressable accessibilityRole="button" accessibilityLabel="Закрыть выбор вложения"
-                        style={({ pressed }) => [styles.modalIcon, pressed && styles.modalIconPressed]}
-                        onPress={() => setFileOptions(false)}>
-                        <X size={iconSize.action} color={accent} />
-                      </Pressable>
+                      <Text accessibilityRole="header" style={styles.sheetHeading}>Что отправить?</Text>
+                      <CloseButton label="Закрыть выбор вложения" onPress={() => setFileOptions(false)} />
                     </View>
                     <ScrollView bounces={false} style={styles.sourceChoices}>
                       {([
@@ -746,11 +743,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
             <View style={styles.settingsHeader}>
               <Text accessibilityRole="header" style={styles.sheetHeading}>Настройки</Text>
               {isIOS ? (
-                <Pressable accessibilityRole="button" accessibilityLabel="Закрыть настройки"
-                  style={({ pressed }) => [styles.modalIcon, pressed && styles.modalIconPressed]}
-                  onPress={() => setSettingsVisible(false)}>
-                  <X size={iconSize.action} color={accent} />
-                </Pressable>
+                <CloseButton label="Закрыть настройки" onPress={() => setSettingsVisible(false)} />
               ) : <NativeButton title="Готово" color={accent} onPress={() => setSettingsVisible(false)} />}
             </View>
             <ScrollView contentContainerStyle={styles.settingsContent} alwaysBounceVertical={false}>

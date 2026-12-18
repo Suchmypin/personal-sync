@@ -2,8 +2,9 @@ import { useContext, useEffect, useState } from 'react';
 import { AppState, ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
-import { ArrowUp, ClipboardPaste, X } from 'lucide-react-native';
+import { ArrowUp, ClipboardPaste } from 'lucide-react-native';
 import { iconSize, ThemeContext } from './theme';
+import { CloseButton } from './CloseButton';
 
 const maxTextBytes = 256 * 1024;
 
@@ -92,11 +93,7 @@ export function TextComposer({ visible, reduceMotion, close, send }: {
         <SafeAreaView style={styles.screen}>
           <View style={styles.settingsHeader}>
             <Text accessibilityRole="header" style={styles.sheetHeading}>Новый текст</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Закрыть редактор"
-              accessibilityState={{ disabled: !!operation }} disabled={!!operation} onPress={close}
-              style={({ pressed }) => [styles.modalIcon, pressed && styles.modalIconPressed, operation && styles.disabled]}>
-              <X size={iconSize.action} color={colors.accent} />
-            </Pressable>
+            <CloseButton label="Закрыть редактор" onPress={close} disabled={!!operation} />
           </View>
           <KeyboardAvoidingView behavior="padding" style={styles.composerContent}>
             <TextInput autoFocus multiline accessibilityLabel="Текст сообщения" editable={operation !== 'sending'}
