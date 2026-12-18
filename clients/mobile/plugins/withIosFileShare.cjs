@@ -7,8 +7,6 @@ const { withShareExtensionXcodeProject } = require(
   'expo-sharing/plugin/build/ios/withShareExtensionXcodeProject',
 );
 
-const designSource = 'LocalSyncDesign.swift';
-
 function nativeDesignSource() {
   const colors = Object.entries(design.light).map(([name, light]) =>
     `    static let ${name} = adaptive(0x${light.slice(1)}, 0x${design.dark[name].slice(1)})`
@@ -45,8 +43,10 @@ module.exports = function withIosFileShare(config) {
   const trustSource = 'ServerTrust.swift';
   const connection = 'Connection.swift';
   const widgetCopies = { 'WidgetConnection.swift': connection, 'WidgetServerTrust.swift': trustSource };
-  const shareSources = [source, connection, trustSource, designSource];
-  const widgetSources = ['ClipboardActions.swift', 'ClipboardWidget.swift', ...Object.keys(widgetCopies), designSource];
+  const shareDesign = 'ShareDesign.swift';
+  const widgetDesign = 'WidgetDesign.swift';
+  const shareSources = [source, connection, trustSource, shareDesign];
+  const widgetSources = ['ClipboardActions.swift', 'ClipboardWidget.swift', ...Object.keys(widgetCopies), widgetDesign];
   const groups = 'com.apple.security.application-groups';
   const group = 'group.app.personalsync.shared';
   config = withEntitlementsPlist(config, (mod) => {
@@ -98,7 +98,7 @@ module.exports = function withIosFileShare(config) {
       fs.writeFileSync(path.join(target, 'Info.plist'), plist.build(info));
       fs.writeFileSync(path.join(target, name + '.entitlements'), plist.build({ [groups]: [group] }));
       for (const file of sources) {
-        if (file === designSource) {
+        if (file === shareDesign || file === widgetDesign) {
           fs.writeFileSync(path.join(target, file), nativeDesignSource());
           continue;
         }
