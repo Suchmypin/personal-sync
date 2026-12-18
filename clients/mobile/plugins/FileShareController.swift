@@ -116,7 +116,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         cancelStyle.contentInsets = .zero
         cancel.configuration = cancelStyle
         preview.axis = .vertical
-        preview.spacing = 8
+        preview.spacing = LocalSyncDesign.gap
         preview.isHidden = true
         indicator.progressTintColor = LocalSyncDesign.text
         indicator.trackTintColor = LocalSyncDesign.control
@@ -126,7 +126,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         let serverCard = UIStackView(arrangedSubviews: [serverBadge, serverEndpoint])
         serverCard.axis = .vertical
         serverCard.alignment = .leading
-        serverCard.spacing = 8
+        serverCard.spacing = LocalSyncDesign.gap
         serverCard.isLayoutMarginsRelativeArrangement = true
         serverCard.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
         serverCard.backgroundColor = LocalSyncDesign.panel
@@ -261,7 +261,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
                 }
 
                 let photo = isImage(file) ? imagePreview(file.url, maxPixels: 160) : nil
-                let symbol = UIImage(systemName: "doc.text", withConfiguration: UIImage.SymbolConfiguration(pointSize: LocalSyncDesign.objectIcon, weight: .semibold))
+                let symbol = LocalSyncIcon.image(.fileText, size: LocalSyncDesign.objectIcon)
                 let visual = UIImageView(image: photo ?? symbol)
                 visual.tintColor = LocalSyncDesign.muted
                 visual.backgroundColor = LocalSyncDesign.control
@@ -287,9 +287,9 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
                 labels.spacing = 2
                 let content = UIStackView(arrangedSubviews: [visual, labels])
                 content.alignment = .center
-                content.spacing = 10
+                content.spacing = LocalSyncDesign.gap
                 if canPreview {
-                    let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: LocalSyncDesign.statusIcon, weight: .semibold)))
+                    let chevron = UIImageView(image: LocalSyncIcon.image(.chevronRight, size: LocalSyncDesign.inlineIcon))
                     chevron.tintColor = LocalSyncDesign.muted
                     chevron.setContentHuggingPriority(.required, for: .horizontal)
                     chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -562,8 +562,8 @@ private final class AttachmentPhotoViewController: UIViewController, UIScrollVie
     private let imageScroll = UIScrollView()
     private let imageView = UIImageView()
     private let missingPhoto = UILabel()
-    private lazy var previous = control("chevron.left", label: "Предыдущая фотография") { [weak self] in self?.move(-1) }
-    private lazy var nextPhotoButton = control("chevron.right", label: "Следующая фотография") { [weak self] in self?.move(1) }
+    private lazy var previous = control(.chevronLeft, label: "Предыдущая фотография") { [weak self] in self?.move(-1) }
+    private lazy var nextPhotoButton = control(.chevronRight, label: "Следующая фотография") { [weak self] in self?.move(1) }
 
     init(files: [Attachment], initialIndex: Int) {
         self.files = files
@@ -589,12 +589,12 @@ private final class AttachmentPhotoViewController: UIViewController, UIScrollVie
         let titles = UIStackView(arrangedSubviews: [titleLabel, countLabel])
         titles.axis = .vertical
         titles.spacing = 3
-        let close = control("xmark", label: "Закрыть фото") { [weak self] in
+        let close = control(.close, label: "Закрыть фото") { [weak self] in
             self?.dismiss(animated: !UIAccessibility.isReduceMotionEnabled)
         }
         let header = UIStackView(arrangedSubviews: [titles, close])
         header.alignment = .center
-        header.spacing = 12
+        header.spacing = LocalSyncDesign.gap
 
         imageScroll.delegate = self
         imageScroll.maximumZoomScale = 4
@@ -676,11 +676,10 @@ private final class AttachmentPhotoViewController: UIViewController, UIScrollVie
         nextPhotoButton.isEnabled = index + 1 < files.count
     }
 
-    private func control(_ symbol: String, label: String, action: @escaping () -> Void) -> UIButton {
+    private func control(_ icon: LocalSyncIcon, label: String, action: @escaping () -> Void) -> UIButton {
         let button = UIButton(type: .system)
         var style = UIButton.Configuration.filled()
-        style.image = symbol == "xmark" ? LocalSyncIcon.image(.close, size: LocalSyncDesign.actionIcon)
-            : UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: LocalSyncDesign.actionIcon, weight: .semibold))
+        style.image = LocalSyncIcon.image(icon, size: LocalSyncDesign.actionIcon)
         style.baseForegroundColor = LocalSyncDesign.mediaInk
         style.baseBackgroundColor = LocalSyncDesign.mediaControl
         style.cornerStyle = .fixed

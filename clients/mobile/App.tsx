@@ -364,6 +364,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
     const session = sync.session;
     if (!session || copyInFlight.current) return;
     copyInFlight.current = true;
+    setLatestCopied(false);
     setCopyingLatest(true);
     setToast(undefined);
     try {
