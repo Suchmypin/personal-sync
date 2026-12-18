@@ -537,7 +537,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
                 action={() => choose(async () => sharedFiles, clearSharedFiles)} />
             </View>
           )}
-          {isIOS && <HistoryTools query={query} filter={filter} resultCount={entries.length}
+          {isIOS && <HistoryTools query={query} filter={filter}
             onQuery={setQuery} onFilter={setFilter} />}
           <FlatList
             style={styles.feed}

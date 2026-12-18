@@ -6,25 +6,19 @@ import { iconSize, ThemeContext } from './theme';
 
 const periodBadge = { all: '', day: '24 ч', week: '7 д' };
 
-export function HistoryTools({ query, filter, resultCount, onQuery, onFilter }: {
+export function HistoryTools({ query, filter, onQuery, onFilter }: {
   query: string;
   filter: HistoryFilter;
-  resultCount: number;
   onQuery: (query: string) => void;
   onFilter: (filter: HistoryFilter) => void;
 }) {
   const { colors, styles } = useContext(ThemeContext);
   const [periodsOpen, setPeriodsOpen] = useState(false);
-  const restricted = Boolean(query.trim() || filter.kind !== 'all' || filter.period !== 'all');
   const currentPeriod = historyPeriods.find(({ value }) => value === filter.period)?.label;
   const periodActive = filter.period !== 'all';
 
   return (
     <View style={styles.feedTools}>
-      <View style={styles.historyHeading}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>История</Text>
-        {restricted && <Text style={styles.meta}>Найдено: {resultCount}</Text>}
-      </View>
       <View style={styles.historySearch}>
         <Search size={iconSize.inline} color={colors.muted} />
         <TextInput accessibilityLabel="Поиск по истории" autoCapitalize="none" autoCorrect={false}
