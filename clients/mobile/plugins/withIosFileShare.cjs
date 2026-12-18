@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const plist = require('@expo/plist').default;
 const design = require('../ios-design.json');
-const { withDangerousMod, withEntitlementsPlist, withXcodeProject } = require('@expo/config-plugins');
+const { IOSConfig, withDangerousMod, withEntitlementsPlist, withXcodeProject } = require('@expo/config-plugins');
 const { withShareExtensionXcodeProject } = require(
   'expo-sharing/plugin/build/ios/withShareExtensionXcodeProject',
 );
@@ -50,6 +50,15 @@ module.exports = function withIosFileShare(config) {
   const widgetDesign = 'WidgetDesign.swift';
   const shareSources = [source, connection, trustSource, sharedAppGroup, shareDesign, icons];
   const widgetSources = ['ClipboardWidget.swift', 'CopyLatestIntent.swift', ...Object.keys(widgetCopies), widgetDesign];
+  const hostSources = {
+    'HostCopyLatestIntent.swift': 'CopyLatestIntent.swift',
+    'HostWidgetConnection.swift': connection,
+    'HostWidgetServerTrust.swift': trustSource,
+    'HostWidgetAppGroup.swift': sharedAppGroup,
+  };
+  const pathToSource = (file) => path.join(__dirname,
+    [trustSource, sharedAppGroup].includes(file) ? '../modules/attachment-clipboard/ios' : '.', file);
+
   const groups = 'com.apple.security.application-groups';
   const group = 'group.app.personalsync.shared';
   config = withEntitlementsPlist(config, (mod) => {
@@ -106,8 +115,7 @@ module.exports = function withIosFileShare(config) {
           continue;
         }
         const shared = widgetCopies[file] ?? file;
-        const from = [trustSource, sharedAppGroup].includes(shared) ? '../modules/attachment-clipboard/ios' : '.';
-        fs.copyFileSync(path.join(__dirname, from, shared), path.join(target, file));
+        fs.copyFileSync(pathToSource(shared), path.join(target, file));
       }
     }
     return mod;
@@ -115,6 +123,14 @@ module.exports = function withIosFileShare(config) {
   config = withXcodeProject(config, (mod) => {
     const project = mod.modResults;
     const app = project.getFirstTarget();
+    const hostGroup = mod.modRequest.projectName;
+    for (const [file, source] of Object.entries(hostSources)) {
+      fs.copyFileSync(pathToSource(source), path.join(mod.modRequest.platformProjectRoot, hostGroup, file));
+      IOSConfig.XcodeUtils.addBuildSourceFileToGroup({
+        filepath: `${hostGroup}/${file}`, groupName: hostGroup, project, targetUuid: app.uuid,
+      });
+    }
+
     const objects = project.hash.project.objects;
     const dependencies = objects.PBXTargetDependency ??= {};
     objects.PBXContainerItemProxy ??= {};

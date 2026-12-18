@@ -91,7 +91,7 @@ private struct ClipboardWidgetView: View {
     private var statusIcon: LocalSyncIcon {
         switch entry.feedback {
         case .copied: .circleCheck
-        case .failed, .revoked: .circleAlert
+        case .failed, .revoked, .clipboardUnavailable: .circleAlert
         case .empty, .disconnected: .info
         case nil: entry.endpoint == nil ? .info : .circleCheck
         }
@@ -100,7 +100,7 @@ private struct ClipboardWidgetView: View {
     private var statusInk: UIColor {
         switch entry.feedback {
         case .copied: LocalSyncDesign.success
-        case .failed, .revoked: LocalSyncDesign.error
+        case .failed, .revoked, .clipboardUnavailable: LocalSyncDesign.error
         case .empty, .disconnected: LocalSyncDesign.warning
         case nil: entry.endpoint == nil ? LocalSyncDesign.muted : LocalSyncDesign.success
         }
@@ -109,7 +109,7 @@ private struct ClipboardWidgetView: View {
     private var statusFill: UIColor {
         switch entry.feedback {
         case .copied: LocalSyncDesign.copySuccessFill
-        case .failed, .revoked: LocalSyncDesign.errorFill
+        case .failed, .revoked, .clipboardUnavailable: LocalSyncDesign.errorFill
         case .empty, .disconnected: LocalSyncDesign.warningFill
         case nil: entry.endpoint == nil ? LocalSyncDesign.control : LocalSyncDesign.copySuccessFill
         }

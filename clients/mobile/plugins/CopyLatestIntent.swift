@@ -8,15 +8,19 @@ enum WidgetCopyFeedback: String {
     case disconnected = "Подключи LocalSync"
     case revoked = "Доступ отозван"
     case failed = "Сбой связи"
+    case clipboardUnavailable = "Буфер недоступен"
 
     private static let key = "widget.copyResult"
+    private static var defaults: UserDefaults {
+        SharedAppGroup.identifiers.first.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+    }
     private struct Result: Codable {
         let value: String
         let validUntil: Date
     }
 
     static var recent: (feedback: Self, validUntil: Date)? {
-        guard let data = UserDefaults.standard.data(forKey: key),
+        guard let data = defaults.data(forKey: key),
               let result = try? JSONDecoder().decode(Result.self, from: data),
               result.validUntil > .now, let feedback = Self(rawValue: result.value) else { return nil }
         return (feedback, result.validUntil)
@@ -25,14 +29,19 @@ enum WidgetCopyFeedback: String {
     func record() {
         let result = Result(value: rawValue, validUntil: .now.addingTimeInterval(30))
         if let data = try? JSONEncoder().encode(result) {
-            UserDefaults.standard.set(data, forKey: Self.key)
+            Self.defaults.set(data, forKey: Self.key)
         }
     }
 }
 
+@available(iOS 17.0, *)
 struct CopyLatestIntent: AppIntent {
     static let title: LocalizedStringResource = "Копировать последнее"
     static let openAppWhenRun = false
+    static let isDiscoverable = false
+
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { .foreground(.dynamic) }
 
     private struct TextEntry: Decodable {
         let text: String
@@ -64,8 +73,12 @@ struct CopyLatestIntent: AppIntent {
             case 200:
                 let entry = try JSONDecoder().decode(TextEntry.self, from: data)
                 guard !entry.text.isEmpty else { return .empty }
-                UIPasteboard.general.string = entry.text
-                return .copied
+                let pasteboard = UIPasteboard.general
+                let before = pasteboard.changeCount
+                pasteboard.string = entry.text
+                // UIKit can defer the change count update until the end of the run loop.
+                try await Task.sleep(for: .milliseconds(150))
+                return pasteboard.changeCount != before ? .copied : .clipboardUnavailable
             case 204: return .empty
             case 401: return .revoked
             default: return .failed
@@ -75,3 +88,9 @@ struct CopyLatestIntent: AppIntent {
         }
     }
 }
+
+
+// Allows WidgetKit to dispatch to the app process in the background on older iOS releases.
+@available(iOS 17.0, *)
+@available(*, deprecated)
+extension CopyLatestIntent: ForegroundContinuableIntent {}

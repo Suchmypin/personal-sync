@@ -21,25 +21,34 @@ struct Connection: Decodable {
     }
 
     static func load() -> Self? {
-        let key = Data("personal-sync-session".utf8)
-        for accessGroup in SharedAppGroup.identifiers {
-            let query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrAccessGroup as String: accessGroup,
-                kSecAttrService as String: "personalsync-shared-v1:no-auth",
-                kSecAttrAccount as String: key,
-                kSecAttrGeneric as String: key,
-                kSecReturnData as String: true,
-            ]
-            var item: CFTypeRef?
-            if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-               let data = item as? Data,
-               let value = try? JSONDecoder().decode(Self.self, from: data),
-               value.base.scheme == "https" {
-                return value
+        // The app process can read its primary session even if no shared group was granted.
+        if Bundle.main.bundleURL.pathExtension == "app",
+           let connection = read(service: "app:no-auth") {
+            return connection
+        }
+        for group in SharedAppGroup.identifiers {
+            if let connection = read(service: "personalsync-shared-v1:no-auth", group: group) {
+                return connection
             }
         }
         return nil
+    }
+
+    private static func read(service: String, group: String? = nil) -> Self? {
+        let key = Data("personal-sync-session".utf8)
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key,
+            kSecReturnData as String: true,
+        ]
+        if let group { query[kSecAttrAccessGroup as String] = group }
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data,
+              let value = try? JSONDecoder().decode(Self.self, from: data),
+              value.base.scheme == "https" else { return nil }
+        return value
     }
 
     func network(configuration: URLSessionConfiguration = .ephemeral) throws -> URLSession {
