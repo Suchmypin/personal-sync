@@ -21,6 +21,20 @@ private struct Attachment {
     let size: Int
 }
 
+private func imagePreview(_ url: URL, maxPixels: Int) -> UIImage? {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+    let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+    ]
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
+}
+
+private func isImage(_ file: Attachment) -> Bool {
+    UTType(filenameExtension: file.url.pathExtension)?.conforms(to: .image) == true
+}
+
 private enum SharedItem {
     case file(Attachment)
     case text(id: UUID, value: String)
@@ -34,6 +48,8 @@ private enum SharedItem {
 
 final class FileShareController: UIViewController, QLPreviewControllerDataSource {
     private let serverStatus = UILabel()
+    private let serverStatusIcon = UIImageView()
+    private let serverBadge = UIStackView()
     private let serverEndpoint = UILabel()
     private let status = UILabel()
     private let preview = UIStackView()
@@ -53,6 +69,8 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
     private static let muted = adaptive(light: 0x5f5f61, dark: 0xb7b7bd)
     private static let onPrimary = adaptive(light: 0xffffff, dark: 0x18181a)
     private static let success = adaptive(light: 0x116442, dark: 0xa3e6ba)
+    private static let successFill = adaptive(light: 0xe1f6e9, dark: 0x20372b)
+    private static let errorFill = adaptive(light: 0xfbe7e7, dark: 0x43272d)
     private static let errorInk = adaptive(light: 0xa12c3c, dark: 0xffb2b9)
 
     private static func adaptive(light: UInt32, dark: UInt32) -> UIColor {
@@ -71,19 +89,29 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         super.viewDidLoad()
         launchLog.notice("Share controller loaded")
         view.backgroundColor = Self.surface
-        serverStatus.font = .preferredFont(forTextStyle: .headline)
+        serverStatus.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
         serverStatus.accessibilityTraits.insert(.header)
         serverStatus.adjustsFontForContentSizeCategory = true
         serverStatus.numberOfLines = 0
-        serverEndpoint.font = .preferredFont(forTextStyle: .subheadline)
+        serverEndpoint.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .monospacedDigitSystemFont(ofSize: 15, weight: .medium))
         serverEndpoint.adjustsFontForContentSizeCategory = true
         serverEndpoint.numberOfLines = 0
         serverEndpoint.lineBreakMode = .byCharWrapping
         serverEndpoint.textColor = Self.muted
+        serverStatusIcon.contentMode = .center
+        serverStatusIcon.widthAnchor.constraint(equalToConstant: 16).isActive = true
+        serverStatusIcon.accessibilityElementsHidden = true
+        serverBadge.addArrangedSubview(serverStatusIcon)
+        serverBadge.addArrangedSubview(serverStatus)
+        serverBadge.alignment = .center
+        serverBadge.spacing = 6
+        serverBadge.isLayoutMarginsRelativeArrangement = true
+        serverBadge.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 5, leading: 9, bottom: 5, trailing: 9)
+        serverBadge.layer.cornerRadius = 13
         updateServerStatus(Connection.load())
         status.numberOfLines = 0
         status.textColor = Self.muted
-        status.font = .preferredFont(forTextStyle: .footnote)
+        status.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 14, weight: .medium))
         status.adjustsFontForContentSizeCategory = true
         var sendStyle = UIButton.Configuration.filled()
         sendStyle.title = "Отправить"
@@ -91,12 +119,19 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         sendStyle.background.cornerRadius = 12
         sendStyle.baseBackgroundColor = Self.ink
         sendStyle.baseForegroundColor = Self.onPrimary
-        sendStyle.image = UIImage(systemName: "tray.and.arrow.up")
+        sendStyle.image = UIImage(systemName: "tray.and.arrow.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
+        let semibold = UIConfigurationTextAttributesTransformer { incoming in
+            var attributes = incoming
+            attributes.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+            return attributes
+        }
+        sendStyle.titleTextAttributesTransformer = semibold
         sendStyle.imagePadding = 8
         sendStyle.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
         send.configuration = sendStyle
         var cancelStyle = UIButton.Configuration.filled()
         cancelStyle.title = "Отмена"
+        cancelStyle.titleTextAttributesTransformer = semibold
         cancelStyle.cornerStyle = .fixed
         cancelStyle.background.cornerRadius = 12
         cancelStyle.baseBackgroundColor = Self.control
@@ -105,23 +140,20 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         cancel.configuration = cancelStyle
         preview.axis = .vertical
         preview.spacing = 8
-        preview.isLayoutMarginsRelativeArrangement = true
-        preview.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
-        preview.backgroundColor = Self.panel
-        preview.layer.cornerRadius = 20
         preview.isHidden = true
         indicator.progressTintColor = Self.ink
         indicator.trackTintColor = Self.control
         indicator.isHidden = true
         send.addTarget(self, action: #selector(startUpload), for: .touchUpInside)
         cancel.addTarget(self, action: #selector(close), for: .touchUpInside)
-        let serverCard = UIStackView(arrangedSubviews: [serverStatus, serverEndpoint])
+        let serverCard = UIStackView(arrangedSubviews: [serverBadge, serverEndpoint])
         serverCard.axis = .vertical
-        serverCard.spacing = 4
+        serverCard.alignment = .leading
+        serverCard.spacing = 8
         serverCard.isLayoutMarginsRelativeArrangement = true
         serverCard.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
         serverCard.backgroundColor = Self.panel
-        serverCard.layer.cornerRadius = 16
+        serverCard.layer.cornerRadius = 24
         let content = UIStackView(arrangedSubviews: [serverCard, preview])
         content.axis = .vertical
         content.spacing = 12
@@ -150,21 +182,32 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
             scroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -12),
             scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 20),
-            content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -20),
-            content.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 20),
-            content.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
+            content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 16),
+            content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -16),
+            content.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 16),
+            content.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -16),
             content.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40),
-            footer.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20),
-            footer.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20),
+            footer.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            footer.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
             footer.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
         ])
         send.isEnabled = false
     }
 
+    private func setServerBadge(_ label: String, icon: String, ink: UIColor, fill: UIColor) {
+        serverStatus.text = label
+        serverStatus.textColor = ink
+        serverStatusIcon.image = UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold))
+        serverStatusIcon.tintColor = ink
+        serverBadge.backgroundColor = fill
+    }
+
     private func updateServerStatus(_ connection: Connection?) {
-        serverStatus.text = connection == nil ? "Не подключено" : "Сервер настроен"
-        serverStatus.textColor = connection == nil ? Self.muted : Self.success
+        if connection == nil {
+            setServerBadge("Не подключено", icon: "info.circle", ink: Self.muted, fill: Self.control)
+        } else {
+            setServerBadge("Сервер настроен", icon: "checkmark.circle", ink: Self.success, fill: Self.successFill)
+        }
         serverEndpoint.text = connection?.displayEndpoint
         serverEndpoint.isHidden = serverEndpoint.text == nil
     }
@@ -206,7 +249,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         preview.arrangedSubviews.forEach { $0.removeFromSuperview() }
         previewFiles = items.compactMap { item in
             guard case .file(let attachment) = item,
-                  QLPreviewController.canPreview(attachment.url as NSURL) else { return nil }
+                  isImage(attachment) || QLPreviewController.canPreview(attachment.url as NSURL) else { return nil }
             return attachment
         }
         preview.isHidden = items.isEmpty
@@ -227,7 +270,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
                 let row = UIButton(type: .system)
                 var appearance = UIButton.Configuration.filled()
                 appearance.baseForegroundColor = Self.ink
-                appearance.baseBackgroundColor = Self.control
+                appearance.baseBackgroundColor = Self.panel
                 appearance.cornerStyle = .fixed
                 appearance.background.cornerRadius = 12
                 appearance.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
@@ -238,23 +281,25 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
                     row.addAction(UIAction { [weak self] _ in self?.showPreview(at: index) }, for: .touchUpInside)
                 }
 
-                let visual = UIImageView(image: thumbnail(for: file) ?? UIImage(systemName: "doc"))
+                let photo = isImage(file) ? imagePreview(file.url, maxPixels: 160) : nil
+                let symbol = UIImage(systemName: "doc.text", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
+                let visual = UIImageView(image: photo ?? symbol)
                 visual.tintColor = Self.muted
-                visual.backgroundColor = Self.panel
-                visual.contentMode = .scaleAspectFit
+                visual.backgroundColor = Self.control
+                visual.contentMode = photo == nil ? .center : .scaleAspectFill
                 visual.layer.cornerRadius = 8
                 visual.clipsToBounds = true
                 visual.widthAnchor.constraint(equalToConstant: 48).isActive = true
                 visual.heightAnchor.constraint(equalToConstant: 48).isActive = true
 
                 let name = UILabel()
-                name.font = .preferredFont(forTextStyle: .subheadline)
+                name.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
                 name.adjustsFontForContentSizeCategory = true
                 name.textColor = Self.ink
                 name.numberOfLines = 0
                 name.text = file.name
                 let size = UILabel()
-                size.font = .preferredFont(forTextStyle: .caption1)
+                size.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 12, weight: .medium))
                 size.adjustsFontForContentSizeCategory = true
                 size.textColor = Self.muted
                 size.text = ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)
@@ -265,7 +310,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
                 content.alignment = .center
                 content.spacing = 10
                 if canPreview {
-                    let chevron = UIImageView(image: UIImage(systemName: "chevron.right"))
+                    let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)))
                     chevron.tintColor = Self.muted
                     chevron.setContentHuggingPriority(.required, for: .horizontal)
                     chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -297,22 +342,22 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         }
     }
 
-    private func thumbnail(for file: Attachment) -> UIImage? {
-        guard let source = CGImageSourceCreateWithURL(file.url as CFURL, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 160,
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
-    }
-
     private func showPreview(at index: Int) {
         guard progress == nil, previewFiles.indices.contains(index) else { return }
-        let controller = QLPreviewController()
-        controller.dataSource = self
-        controller.currentPreviewItemIndex = index
-        present(controller, animated: !UIAccessibility.isReduceMotionEnabled)
+        let file = previewFiles[index]
+        if isImage(file) {
+            let photos = previewFiles.filter(isImage)
+            if let photoIndex = photos.firstIndex(where: { $0.id == file.id }) {
+                let controller = AttachmentPhotoViewController(files: photos, initialIndex: photoIndex)
+                controller.modalPresentationStyle = .fullScreen
+                present(controller, animated: !UIAccessibility.isReduceMotionEnabled)
+            }
+        } else {
+            let controller = QLPreviewController()
+            controller.dataSource = self
+            controller.currentPreviewItemIndex = index
+            present(controller, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
     }
 
     func numberOfPreviewItems(in controller: QLPreviewController) -> Int { previewFiles.count }
@@ -515,8 +560,7 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200, 201: return
         case 401:
-            serverStatus.text = "Доступ отозван"
-            serverStatus.textColor = Self.errorInk
+            setServerBadge("Доступ отозван", icon: "exclamationmark.circle", ink: Self.errorInk, fill: Self.errorFill)
             send.isHidden = true
             throw ShareFailure("Подключение отозвано. Подключись заново в LocalSync.")
         case 413:
@@ -528,5 +572,150 @@ final class FileShareController: UIViewController, QLPreviewControllerDataSource
             throw ShareFailure(data == nil ? "Текст превышает 256 КиБ." : "Файл превышает 64 МиБ.")
         default: throw ShareFailure("Сервер не подтвердил загрузку. Можно повторить.")
         }
+    }
+}
+
+private final class AttachmentPhotoViewController: UIViewController, UIScrollViewDelegate {
+    private let files: [Attachment]
+    private var index: Int
+    private let titleLabel = UILabel()
+    private let countLabel = UILabel()
+    private let imageScroll = UIScrollView()
+    private let imageView = UIImageView()
+    private let missingPhoto = UILabel()
+    private lazy var previous = control("chevron.left", label: "Предыдущая фотография") { [weak self] in self?.move(-1) }
+    private lazy var next = control("chevron.right", label: "Следующая фотография") { [weak self] in self?.move(1) }
+
+    init(files: [Attachment], initialIndex: Int) {
+        self.files = files
+        self.index = initialIndex
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor(white: 0.09, alpha: 1)
+        titleLabel.textColor = .white
+        titleLabel.font = .preferredFont(forTextStyle: .headline)
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.numberOfLines = 2
+        titleLabel.lineBreakMode = .byTruncatingMiddle
+        titleLabel.accessibilityTraits.insert(.header)
+        countLabel.textColor = UIColor(white: 0.8, alpha: 1)
+        countLabel.font = .preferredFont(forTextStyle: .footnote)
+        countLabel.adjustsFontForContentSizeCategory = true
+        let titles = UIStackView(arrangedSubviews: [titleLabel, countLabel])
+        titles.axis = .vertical
+        titles.spacing = 3
+        let close = control("xmark", label: "Закрыть фото") { [weak self] in
+            self?.dismiss(animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+        let header = UIStackView(arrangedSubviews: [titles, close])
+        header.alignment = .center
+        header.spacing = 12
+
+        imageScroll.delegate = self
+        imageScroll.maximumZoomScale = 4
+        imageScroll.showsHorizontalScrollIndicator = false
+        imageScroll.showsVerticalScrollIndicator = false
+        imageView.contentMode = .scaleAspectFit
+        imageView.isAccessibilityElement = true
+        missingPhoto.text = "Не удалось открыть фото"
+        missingPhoto.textColor = .white
+        missingPhoto.font = .preferredFont(forTextStyle: .body)
+        missingPhoto.adjustsFontForContentSizeCategory = true
+        missingPhoto.numberOfLines = 0
+        missingPhoto.textAlignment = .center
+        imageScroll.addSubview(imageView)
+
+        let footer = UIStackView(arrangedSubviews: [previous, next])
+        footer.spacing = 12
+        footer.isHidden = files.count <= 1
+
+        for child in [header, imageScroll, missingPhoto, footer] {
+            view.addSubview(child)
+            child.translatesAutoresizingMaskIntoConstraints = false
+        }
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        let safe = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
+            header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
+            header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
+            imageScroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 8),
+            imageScroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -8),
+            imageScroll.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            imageScroll.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            imageView.leadingAnchor.constraint(equalTo: imageScroll.contentLayoutGuide.leadingAnchor),
+            imageView.trailingAnchor.constraint(equalTo: imageScroll.contentLayoutGuide.trailingAnchor),
+            imageView.topAnchor.constraint(equalTo: imageScroll.contentLayoutGuide.topAnchor),
+            imageView.bottomAnchor.constraint(equalTo: imageScroll.contentLayoutGuide.bottomAnchor),
+            imageView.widthAnchor.constraint(equalTo: imageScroll.frameLayoutGuide.widthAnchor),
+            imageView.heightAnchor.constraint(equalTo: imageScroll.frameLayoutGuide.heightAnchor),
+            missingPhoto.centerXAnchor.constraint(equalTo: imageScroll.centerXAnchor),
+            missingPhoto.centerYAnchor.constraint(equalTo: imageScroll.centerYAnchor),
+            missingPhoto.widthAnchor.constraint(lessThanOrEqualTo: imageScroll.widthAnchor, constant: -32),
+            footer.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            footer.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
+        ])
+        for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swipePhoto(_:)))
+            swipe.direction = direction
+            imageScroll.panGestureRecognizer.require(toFail: swipe)
+            swipe.delegate = self
+            imageScroll.addGestureRecognizer(swipe)
+        }
+        showPhoto()
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    @objc private func swipePhoto(_ gesture: UISwipeGestureRecognizer) {
+        move(gesture.direction == .left ? 1 : -1)
+    }
+
+    private func move(_ step: Int) {
+        guard files.indices.contains(index + step) else { return }
+        index += step
+        showPhoto()
+    }
+
+    private func showPhoto() {
+        let file = files[index]
+        imageScroll.setZoomScale(1, animated: false)
+        titleLabel.text = file.name
+        countLabel.text = "Фото \(index + 1) из \(files.count)"
+        imageView.accessibilityLabel = file.name
+        imageView.image = imagePreview(file.url, maxPixels: 2400)
+        missingPhoto.isHidden = imageView.image != nil
+        previous.isEnabled = index > 0
+        next.isEnabled = index + 1 < files.count
+    }
+
+    private func control(_ symbol: String, label: String, action: @escaping () -> Void) -> UIButton {
+        let button = UIButton(type: .system)
+        var style = UIButton.Configuration.filled()
+        style.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
+        style.baseForegroundColor = .white
+        style.baseBackgroundColor = UIColor(white: 0.17, alpha: 1)
+        style.cornerStyle = .fixed
+        style.background.cornerRadius = 12
+        button.configuration = style
+        button.accessibilityLabel = label
+        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        button.widthAnchor.constraint(equalToConstant: 48).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        return button
+    }
+}
+
+extension AttachmentPhotoViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        imageScroll.zoomScale <= 1.01 && files.count > 1
     }
 }
