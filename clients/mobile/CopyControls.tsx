@@ -30,7 +30,7 @@ export function CopyLatestButton({ canCopy, copied, working, onPress }: {
       onPress={onPress}
     >
       {working ? <ActivityIndicator size="small" color={color} /> : <Icon size={iconSize.action} color={color} />}
-      <Text style={[styles.copyLatestLabel, { color }]}>{working ? 'Получаем текст…' : copied ? 'Скопировано' : 'Копировать последнее'}</Text>
+      <Text style={[styles.copyLatestLabel, { color }]}>{working ? 'Копируем…' : copied ? 'Скопировано' : 'Копировать последнее'}</Text>
     </Pressable>
   );
 }

@@ -11,7 +11,7 @@ import { fetch } from 'expo/fetch';
 import type { File } from 'expo-file-system';
 import { Image as CachedImage } from 'expo-image';
 import { Check, ChevronRight, CircleAlert, CircleCheck, ClipboardList, ClipboardPlus, Clock3, Copy, Download, FileText, FolderOpen, Images, Info, LogOut, MessageSquare, Monitor, Moon, Paperclip, Settings, Sun, Type, Upload } from 'lucide-react-native';
-import { formatSize, makeStorage, message, Sync, type Entry, type FileEntry, type Session } from '../../shared/sync';
+import { formatSize, latestCopyable, makeStorage, message, Sync, type Entry, type FileEntry, type Session } from '../../shared/sync';
 import { ClipboardSync } from '../../shared/clipboard';
 import { chooseDocuments, choosePhotos, clearReceivedFiles, loadAttachment, localFiles, openAttachment, reserveFiles, setServerTrust } from './files';
 import { useIncomingFiles } from './incomingFiles';
@@ -363,39 +363,37 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
     AccessibilityInfo.announceForAccessibility(value);
   }
 
-  async function copyLatest() {
-    const session = sync.session;
-    if (!session || copyInFlight.current) return;
+  function copyLatest() {
+    const entry = latestCopyable(sync.cache.entries);
+    if (!sync.session || !entry || copyInFlight.current) return;
+    if (entry.kind === 'file' && downloading.current) {
+      showToast('Дождись завершения загрузки', 'info');
+      return;
+    }
     copyInFlight.current = true;
     setLatestCopied(false);
     setCopyingLatest(true);
     setToast(undefined);
-    try {
-      const entry = sync.cache.entries.find((item) => item.kind === 'text' && item.text.length > 0);
-      if (entry?.kind !== 'text') {
-        showToast('В ленте пока нет текста');
-        return;
-      }
-      await clipboard.copy(entry.text);
-      showCopied('Скопировано');
-    } catch {
-      showToast('Не удалось скопировать', 'error');
-    } finally {
-      copyInFlight.current = false;
-      setCopyingLatest(false);
-    }
+    openEntry(entry, 'copy', true);
   }
 
-  const openEntry = useRef((entry: Entry, action: FileAction = 'preview') => {
+  function finishLatestCopy() {
+    copyInFlight.current = false;
+    setCopyingLatest(false);
+  }
+
+  const openEntry = useRef((entry: Entry, action: FileAction = 'preview', fromLatest = false) => {
+    const copiedEntryId = fromLatest ? undefined : entry.id;
     if (entry.kind === 'text') {
       void clipboard.copy(entry.text).then(() => {
-        showCopied('Скопировано', entry.id);
-      }).catch(() => showToast('Не удалось скопировать', 'error'));
+        showCopied('Скопировано', copiedEntryId);
+      }).catch(() => showToast('Не удалось скопировать', 'error'))
+        .finally(() => { if (fromLatest) finishLatestCopy(); });
       return;
     }
-    if (!sync.session) return;
-    if (downloading.current) {
-      showToast('Дождись завершения загрузки', 'info');
+    if (!sync.session || downloading.current) {
+      if (fromLatest) finishLatestCopy();
+      if (downloading.current) showToast('Дождись завершения загрузки', 'info');
       return;
     }
     downloading.current = true;
@@ -417,13 +415,19 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
         await openAttachment(file, action);
       }
       if (action === 'copy') {
-        showCopied('Файл скопирован', entry.id);
+        showCopied('Файл скопирован', copiedEntryId);
       }
       setFileFeedback(undefined);
     }).catch(() => {
-      if (version === historyVersion.current) setFileFeedback({ id: entry.id, state: awaitingDownload ? 'downloadError' : 'actionError', action });
+      if (version === historyVersion.current) {
+        setFileFeedback({ id: entry.id, state: awaitingDownload ? 'downloadError' : 'actionError', action });
+        if (fromLatest) showToast(awaitingDownload ? 'Не удалось скачать файл' : 'Не удалось скопировать файл', 'error');
+      }
     })
-      .finally(() => { downloading.current = false; });
+      .finally(() => {
+        downloading.current = false;
+        if (fromLatest) finishLatestCopy();
+      });
   }).current;
 
   function action(work: () => Promise<void>) {
@@ -513,7 +517,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
     }
   }
 
-  const latestText = isIOS ? sync.cache.entries.find((entry) => entry.kind === 'text' && entry.text.length > 0) : undefined;
+  const latestEntry = isIOS ? latestCopyable(sync.cache.entries) : undefined;
   const connected = sync.connection === 'online';
   const connectionLabel = busy ? 'Подключение…' : !sync.session ? 'Не подключено'
     : ({
@@ -647,8 +651,8 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) =>
             )}
             {isIOS ? (
               <View style={[styles.primaryActions, styles.dockSurface]}>
-                <CopyLatestButton canCopy={!!latestText} copied={latestCopied} working={copyingLatest}
-                  onPress={() => void copyLatest()} />
+                <CopyLatestButton canCopy={!!latestEntry} copied={latestCopied} working={copyingLatest}
+                  onPress={copyLatest} />
                 <Pressable accessibilityRole="button" accessibilityLabel="Отправить новое"
                   accessibilityState={{ expanded: fileOptions, disabled: fileBusy }}
                   disabled={fileBusy} onPress={() => setFileOptions(true)}

@@ -9,6 +9,10 @@ export type TextEntry = EntryBase & { kind: 'text'; text: string };
 export type FileEntry = EntryBase & { kind: 'file'; file_name: string; file_size: number };
 export type Entry = TextEntry | FileEntry;
 
+export function latestCopyable(entries: readonly Entry[]) {
+  return entries.find((entry) => entry.kind === 'file' || entry.text.length > 0);
+}
+
 type PendingText = { id: string; text: string; error?: string };
 export type PendingFile = { id: string; name: string; uri: string; error?: string };
 type Pending = PendingText | PendingFile;
