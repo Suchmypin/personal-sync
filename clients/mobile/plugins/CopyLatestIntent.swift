@@ -1,6 +1,8 @@
 import AppIntents
 import Foundation
+import OSLog
 import UIKit
+import UniformTypeIdentifiers
 
 enum WidgetCopyFeedback: String {
     case copied = "Скопировано"
@@ -8,7 +10,7 @@ enum WidgetCopyFeedback: String {
     case disconnected = "Подключи LocalSync"
     case revoked = "Доступ отозван"
     case failed = "Сбой связи"
-    case clipboardUnavailable = "Буфер недоступен"
+    case clipboardUnconfirmed = "Проверь вставку"
 
     private static let key = "widget.copyResult"
     private static var defaults: UserDefaults {
@@ -41,7 +43,17 @@ struct CopyLatestIntent: AppIntent {
     static let isDiscoverable = false
 
     @available(iOS 26.0, *)
-    static var supportedModes: IntentModes { .foreground(.dynamic) }
+    static var supportedModes: IntentModes {
+        if #available(iOS 27.0, *) { return .background }
+        return .foreground(.dynamic)
+    }
+
+    #if compiler(>=6.4)
+    @available(iOS 27.0, *)
+    static var allowedExecutionTargets: IntentExecutionTargets { .main }
+    #endif
+
+    private static let log = Logger(subsystem: "app.personalsync.mobile", category: "WidgetClipboard")
 
     private struct TextEntry: Decodable {
         let text: String
@@ -75,10 +87,15 @@ struct CopyLatestIntent: AppIntent {
                 guard !entry.text.isEmpty else { return .empty }
                 let pasteboard = UIPasteboard.general
                 let before = pasteboard.changeCount
-                pasteboard.string = entry.text
-                // UIKit can defer the change count update until the end of the run loop.
-                try await Task.sleep(for: .milliseconds(150))
-                return pasteboard.changeCount != before ? .copied : .clipboardUnavailable
+                pasteboard.setItems([[UTType.utf8PlainText.identifier: entry.text]], options: [:])
+                // UIKit can defer propagation of changeCount until a later run loop turn.
+                for _ in 0..<4 {
+                    try await Task.sleep(for: .milliseconds(150))
+                    if pasteboard.changeCount != before { return .copied }
+                }
+                let process = Bundle.main.bundleURL.pathExtension
+                Self.log.notice("Pasteboard write unconfirmed in \(process, privacy: .public) process")
+                return .clipboardUnconfirmed
             case 204: return .empty
             case 401: return .revoked
             default: return .failed
